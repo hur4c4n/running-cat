@@ -1,13 +1,13 @@
 {
- "v": 6,
+ "v": 7,
  "fichiers": {
-  "index.html": "f5d37f572022ebfdc456b3e1c393a6e5b987a37967852c84cdaa5bab7cb0d1e0",
+  "index.html": "c6bd79eac975f8141659925cf78efea26e0544c9bdf5dbc315c13429ff72cf20",
   "peerjs.min.js": "7604d8c31bec4f134b0d15c2d80b1d095ea18af005354f439f14291fcd7b4168",
   "cage.js": "e7046d9ed16d64cc67b7c9b94ecd610c8250ab605963ef70e6da8807abdd7f0f",
   "cat.js": "e77f3237f56bfd36ab47412b3e9d6337abe96276046d4fc0e836bb34d145286e",
-  "game.js": "6c420e5b393430e63632e286d7fc30636b639d9dfba65c41ced7f50f23f3642d",
-  "intro.mp4": "ffd880e2b895e77042cbdbb163249deeabb5956939799278ca29d8fff1be64cd",
-  "intro_en.mp4": "8ff1a8da3a369fb5159396c3c593deb4278307f981e65ded3a35c73dd4c7ff6d",
+  "game.js": "cd8eef62defeae27d2af064fee67f392838837d90ceaee07ef8778c70e9663ab",
+  "intro.mp4": "22a4f3c4d1af49450271341642e8712ac92aeba408ae38da6f6e2a6475e4f526",
+  "intro_en.mp4": "a6c06af7408cb8d0905f0fc0cbf76cc151fecd58cf807b01373d3c32fefd1e79",
   "lib.js": "0ce7ee4f1fd4ae77b3c6ed1f5f04b4903744ec0d90235ffa2750d25fd9b100b3",
   "maison.js": "17542525ad0edc1944acd3a847479f2769d12d505b45378a30735f247ba82073",
   "mamie.js": "0ccc0cde664bab6bfff00c479c120b2611abd66bdf9dc1fefac5b5e6bd61b47c",
