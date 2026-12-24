@@ -47,7 +47,7 @@ if (!app.requestSingleInstanceLock()) app.quit(); else {
   let pret = false; app.on('second-instance', () => { if (pret) fenetre().loadURL('jeu://chat/index.html'); });      // rouvrir l'app ouvre une 2e fenêtre
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null); protocol.handle('jeu', sers); const ok = new Set(['pointerLock', 'fullscreen']); session.defaultSession.setPermissionRequestHandler((w, p, f) => f(ok.has(p)));
+    Menu.setApplicationMenu(null); protocol.handle('jeu', sers); const ok = new Set(['pointerLock', 'fullscreen', 'speaker-selection']); session.defaultSession.setPermissionRequestHandler((w, p, f, d) => f(ok.has(p) || p === 'media' && String(d.requestingUrl).startsWith('jeu://chat/') && !!d.mediaTypes && d.mediaTypes.length > 0 && d.mediaTypes.every(t => t === 'audio')));      // le micro pour le voice chat, jamais la caméra
     const w = fenetre(); await w.loadFile('attente.html'); const dit = t => { if (!w.isDestroyed()) w.webContents.executeJavaScript(`document.getElementById('t').textContent=${JSON.stringify(t)}`).catch(() => { }); };
     const v = await prepare(dit); pret = true; if (w.isDestroyed()) return; await w.loadURL('jeu://chat/index.html'); console.log('jeu lancé, version', v);
     if (process.argv.includes('--essai')) { const r = await w.webContents.executeJavaScript(`new Promise((o, n) => { const t = Date.now(), f = () => window.catReady ? o('prêt en ' + (Date.now() - t) + ' ms, Peer ' + !!window.Peer) : Date.now() - t > 60000 ? n(new Error('le jeu ne démarre pas')) : setTimeout(f, 200); f(); })`); console.log(r); app.exit(0); }

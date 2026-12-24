@@ -1,0 +1,83 @@
+// Voice chat entre joueurs : chacun est relié directement à chaque autre (WebRTC) ; l'hôte ne fait que passer les messages de mise en relation.
+// La voix d'un ami sort plus ou moins fort selon sa distance (h.place). Le micro ne s'ouvre que si la personne l'a allumé, et seulement dans une partie ou dans les réglages.
+{
+const $ = id => document.getElementById(id), ICE = () => window.VOIX_ICE || (window.peerjs && window.peerjs.util.defaultConfig) || {}, garde = (k, v) => { try { localStorage.setItem('chat-fusee-' + k, v); } catch (e) { } }, lis = k => { try { return localStorage.getItem('chat-fusee-' + k) || ''; } catch (e) { return ''; } };
+const ok = () => !!(window.Peer && window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+let h, on = false, entree = '', sortie = '', flux = null, tour = 0, etat = '', moi = null, bus = null, reglages = false, volumes = {}, essai = null; const liens = new Map();   // liens : place -> {pc, n, tx, ...}
+// ---------------------------------------------------------------- le micro
+const piste = () => on && flux && flux.getAudioTracks()[0] || null, veut = () => ok() && (on && (h.Co.on || reglages) || !!essai);      // piste : ce que les amis reçoivent, rien si le micro est coupé
+function ferme() { tour++; if (flux) for (const t of flux.getTracks()) t.stop(); flux = null; if (moi) { moi.s.disconnect(); moi = null; } for (const l of liens.values()) l.tx.replaceTrack(null).catch(() => { }); }
+async function ouvre() {
+  ferme(); const n = tour; etat = 'vAtt'; dit(); const base = {echoCancellation: true, noiseSuppression: true, autoGainControl: true}; let f = null, err = null;
+  for (const id of entree ? [entree, ''] : ['']) try { f = await navigator.mediaDevices.getUserMedia({audio: id ? {...base, deviceId: {exact: id}} : base}); break; } catch (e) { err = e; if (e.name === 'NotAllowedError') break; }
+  if (n !== tour) { if (f) for (const t of f.getTracks()) t.stop(); return; }
+  if (!f) { essai = null; etat = err.name === 'NotAllowedError' ? location.protocol === 'jeu:' ? 'vApp' : 'vRefus' : err.name === 'NotFoundError' || err.name === 'OverconstrainedError' ? 'vAucun' : 'vOccupe'; dit(); return; }
+  flux = f; etat = ''; const t = f.getAudioTracks()[0]; t.onended = () => { if (flux === f) { flux = null; setTimeout(suis, 500); } };      // micro débranché : on reprend celui par défaut
+  const ac = h.ac(); if (ac) moi = oreille(ac.createMediaStreamSource(f)); for (const l of liens.values()) l.tx.replaceTrack(piste()).catch(() => { }); retour(); appareils(); dit();
+}
+/** Ouvre ou ferme le micro selon la situation */
+function suis() { if (veut()) { if (!flux && etat !== 'vAtt') ouvre(); else if (flux) for (const l of liens.values()) if (l.tx) l.tx.replaceTrack(piste()).catch(() => { }); } else { if (flux || etat === 'vAtt') ferme(); etat = ''; } dit(); }
+function micro(v = !on) { on = v; garde('micro', on ? 1 : 0); etat = ''; h.audio(); suis(); }
+/** Essai : on s'entend en direct dans son haut-parleur, jusqu'à Arrêter. Micro coupé, les amis n'entendent pas l'essai */
+async function teste() { if (essai) return arrete(); essai = {dit: 'vAtt', t: performance.now(), src: null}; h.audio(); etat = ''; if (flux) retour(); suis(); }
+/** Branche le micro ouvert sur le haut-parleur, le temps de l'essai */
+function retour() { const ac = h.ac(); if (!essai || !flux || !ac) return; if (essai.src) essai.src.disconnect(); const g = ac.createGain(), c = ac.createDynamicsCompressor(); g.gain.value = .9; essai.src = ac.createMediaStreamSource(flux); essai.src.connect(g).connect(c).connect(ac.destination); essai.dit = 'vParl'; essai.t = performance.now(); }
+function arrete() { const e = essai; if (!e) return; essai = null; if (e.src) e.src.disconnect(); suis(); }
+const oreille = s => { const a = s.context.createAnalyser(); a.fftSize = 1024; s.connect(a); return {s, a, d: new Float32Array(1024), v: 0, t: 0}; };
+/** Niveau de 0 à 1, et « parle » qui tient un quart de seconde après le dernier son */
+function ecoute(o) { o.a.getFloatTimeDomainData(o.d); let q = 0; for (const x of o.d) q += x * x; q = Math.sqrt(q / o.d.length); o.v = Math.max(q, o.v * .75); if (q > .012) o.t = performance.now(); return performance.now() - o.t < 280; }
+// ---------------------------------------------------------------- les liaisons
+const dis = (l, d) => window.Net.vers(l.slot, h.Co.slot, {n: l.n, ...d});
+function coupe(slot) { const l = liens.get(slot); if (!l) return; liens.delete(slot); try { l.pc.close(); } catch (e) { } if (l.son) { l.son.srcObject = null; l.o.s.disconnect(); l.g.disconnect(); l.p.disconnect(); } }
+function lien(slot, n, essais) {
+  coupe(slot); const pc = new RTCPeerConnection(ICE()), l = {slot, n, pc, essais, t: performance.now(), tx: null, file: [], dist: false}; liens.set(slot, l);
+  pc.onicecandidate = e => { if (e.candidate && liens.get(slot) === l) dis(l, {c: e.candidate.toJSON()}); };
+  pc.ontrack = e => { const ac = h.ac(); if (!ac || l.son) return; const f = new MediaStream([e.track]); l.son = new Audio(); l.son.muted = true; l.son.srcObject = f; l.son.play().catch(() => { });      // Chrome ne donne le son au jeu que si une balise le lit aussi
+    l.o = oreille(ac.createMediaStreamSource(f)); l.g = ac.createGain(); l.g.gain.value = 0; l.p = ac.createStereoPanner(); l.o.s.connect(l.g).connect(l.p).connect(sortieVoix(ac)); };
+  return l;
+}
+function sortieVoix(ac) { if (!bus) { bus = ac.createGain(); const c = ac.createDynamicsCompressor(); bus.connect(c).connect(ac.destination); } return bus; }
+async function appelle(slot, essais) { const l = lien(slot, Math.floor(Math.random() * 1e9), essais); try { l.tx = l.pc.addTransceiver('audio', {direction: 'sendrecv'}).sender; if (piste()) await l.tx.replaceTrack(piste()); await l.pc.setLocalDescription(await l.pc.createOffer()); if (liens.get(slot) === l) dis(l, {o: l.pc.localDescription.sdp}); } catch (e) { console.warn('voix', e); } }
+async function vide(l) { l.dist = true; for (const c of l.file.splice(0)) await l.pc.addIceCandidate(c).catch(() => { }); }
+/** Message de mise en relation venu du joueur `slot` (déjà vérifié : c'est bien lui) */
+async function recois(slot, d) {
+  if (!ok() || !d || typeof d !== 'object' || !Number.isInteger(d.n) || !h.mate(slot)) return; let l = liens.get(slot);
+  try {
+    if (typeof d.o === 'string' && slot < h.Co.slot) { l = lien(slot, d.n, 0); await l.pc.setRemoteDescription({type: 'offer', sdp: d.o}); const tr = l.pc.getTransceivers()[0]; if (!tr || liens.get(slot) !== l) return; tr.direction = 'sendrecv'; l.tx = tr.sender; if (piste()) await l.tx.replaceTrack(piste()); await l.pc.setLocalDescription(await l.pc.createAnswer()); if (liens.get(slot) !== l) return; dis(l, {a: l.pc.localDescription.sdp}); await vide(l); }
+    else if (!l || l.n !== d.n) return;
+    else if (typeof d.a === 'string' && l.pc.signalingState === 'have-local-offer') { await l.pc.setRemoteDescription({type: 'answer', sdp: d.a}); await vide(l); }
+    else if (d.c && typeof d.c === 'object') { if (l.dist) await l.pc.addIceCandidate(d.c).catch(() => { }); else if (l.file.length < 60) l.file.push(d.c); }
+  } catch (e) { console.warn('voix', e); }
+}
+// ---------------------------------------------------------------- dix fois par seconde
+let marche = false;
+function bat() {
+  const Co = h.Co, now = performance.now(), ac = h.ac(); if (Co.on !== marche) { marche = Co.on; suis(); if (!Co.on) for (const s of [...liens.keys()]) coupe(s); boutons(); }
+  for (const s of [...liens.keys()]) if (!h.mate(s)) coupe(s);
+  if (ok() && Co.on && Co.linked) for (const m of Co.mates) { const l = liens.get(m.slot); if (!m.vx || m.slot < Co.slot) continue;      // la plus petite place appelle, et rappelle si ça ne passe pas
+    if (!l) appelle(m.slot, 0); else { const s = l.pc.connectionState; if (s === 'connected') { l.t = now; l.essais = 0; } else if (now - l.t > Math.min(60, 10 * 2 ** l.essais) * 1000 || s === 'failed' && now - l.t > 4000) appelle(m.slot, l.essais + 1); } }
+  if (ac) { const t = ac.currentTime, v = h.vol(); if (bus) bus.gain.setTargetAtTime(v * 1.4, t, .05);
+    for (const l of liens.values()) { const m = h.mate(l.slot); if (!m || !l.g) continue; const q = h.place(m), g = q.g * (volumes[l.slot] ?? 1) ** 2; l.vol = g; l.g.gain.setTargetAtTime(g, t, .08); l.p.pan.setTargetAtTime(q.pan, t, .08); m.cause = ecoute(l.o) && m.vx === 2; m.parle = m.cause && g > .01; } }
+  for (const m of Co.mates) if (!liens.has(m.slot)) m.parle = m.cause = false; { const p = !!moi && ecoute(moi); h.parle(p && on); if (essai && essai.src) { const k = p ? 'vBon' : essai.dit === 'vParl' && now - essai.t > 6000 ? 'vRien' : essai.dit; if (k !== essai.dit) { essai.dit = k; dit(); } } } if (reglages) $('vniv').style.transform = `scaleX(${moi ? Math.min(1, Math.sqrt(moi.v) * 2.2) : 0})`;
+}
+// ---------------------------------------------------------------- les réglages
+function boutons() { const a = on && !etat; for (const b of document.querySelectorAll('.mic')) { b.classList.toggle('hide', !ok() || b.id !== 'vmic' && !h.Co.on); b.classList.toggle('off', !a); b.setAttribute('aria-pressed', on); b.title = window.L(on ? 'vOn' : 'vOff'); if (b.id !== 'mich') b.lastElementChild.textContent = window.L(on ? 'vOn' : 'vOff'); else b.setAttribute('aria-label', b.title); } }
+function dit() { boutons(); $('vtest').textContent = window.L(essai ? 'vStop' : 'vTest'); $('vtest').classList.toggle('va', !!essai); $('vdit').textContent = !ok() ? window.L('vNon') : essai ? window.L(essai.dit) : etat ? window.L(etat) : on ? window.L('vParle') : window.L('vAide'); $('vdit').classList.toggle('mal', essai ? essai.dit === 'vRien' : !!etat && etat !== 'vAtt'); $('vdit').classList.toggle('bien', !!essai && essai.dit === 'vBon'); }
+async function appareils() {
+  let l = []; try { l = await navigator.mediaDevices.enumerateDevices(); } catch (e) { }
+  for (const [id, k, v] of [['vin', 'audioinput', entree], ['vout', 'audiooutput', sortie]]) { const s = $(id), q = l.filter(d => d.kind === k && d.deviceId && !['default', 'communications'].includes(d.deviceId)); let i = 0;
+    s.replaceChildren(...[['', window.L('vDef')], ...q.map(d => [d.deviceId, d.label || window.L(k === 'audioinput' ? 'vMicN' : 'vHpN', ++i)])].map(([a, b]) => { const o = document.createElement('option'); o.value = a; o.textContent = b; return o; })); s.value = q.some(d => d.deviceId === v) ? v : ''; }
+}
+/** Tout le son du jeu, vidéo et voix comprises, sort par ce haut-parleur */
+async function sors() { const ac = h.ac(); for (const e of [ac, $('vid')]) if (e && e.setSinkId) try { await e.setSinkId(sortie); } catch (x) { try { await e.setSinkId(''); } catch (y) { } } }
+function amis() { const b = $('vamis'); b.replaceChildren(...(ok() ? h.Co.mates : []).map(m => { const r = document.createElement('label'), n = document.createElement('b'), i = document.createElement('input'), o = document.createElement('output'); r.className = 'row vol'; n.textContent = h.nom(m.slot); i.type = 'range'; i.min = 0; i.max = 150; i.value = Math.round((volumes[m.slot] ?? 1) * 100); o.textContent = i.value; i.oninput = () => { volumes[m.slot] = i.value / 100; o.textContent = i.value; }; r.append(n, i, o); return r; })); }
+window.Voix = {ok, recois, sors, amis, micro, get on() { return on; }, get liens() { return liens; }, get etat() { return etat; }, get essai() { return essai; }, get flux() { return flux; },
+  code: () => !ok() ? 0 : on && flux ? 2 : 1, oublie(slot) { delete volumes[slot]; coupe(slot); },
+  /** Réglages ouverts ou fermés : la barre du micro ne bouge que là */
+  reglages(v) { reglages = v; if (v) { h.audio(); if (etat) etat = ''; appareils(); amis(); } else arrete(); suis(); }, textes() { dit(); if (reglages) { appareils(); amis(); } },
+  init(x) { h = x; on = lis('micro') === '1'; entree = lis('entree'); sortie = lis('sortie');
+    for (const b of document.querySelectorAll('.mic')) b.onclick = () => { micro(); b.blur(); }; $('vtest').onclick = teste;
+    $('vin').onchange = e => { entree = e.target.value; garde('entree', entree); etat = ''; if (veut()) ouvre(); }; $('vout').onchange = async e => { sortie = e.target.value; garde('sortie', sortie); await sors(); h.essai(); };
+    if (!ok()) $('vbloc').classList.add('sans'); if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', async () => { await appareils(); if (sortie) sors(); });
+    if (!(window.AudioContext && AudioContext.prototype.setSinkId)) $('vout').closest('.row').classList.add('hide'); dit(); setInterval(bat, 100); }};
+}
