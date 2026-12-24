@@ -1,0 +1,46 @@
+# Fabrique l'installateur sur un vrai Windows, l'essaie, puis le met dans « Releases ».
+# Seulement quand l'app elle-même change : les mises à jour du jeu passent par le dossier maj/.
+name: Installateur Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['main.js', 'attente.html', 'package.json', 'package-lock.json', 'icone.ico', 'outils/**', '.github/workflows/installateur.yml']
+permissions:
+  contents: write
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Jeu fourni avec l'app et adresse des mises à jour
+        shell: bash
+        run: |
+          node outils/fourni.js
+          echo "{\"base\": \"https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/maj/\"}" > source.json
+      - run: npm ci
+      - run: choco install nsis -y --no-progress
+      - name: Fabrique
+        shell: bash
+        run: export PATH="$PATH:/c/Program Files (x86)/NSIS"; npm run exe
+      - name: Installe et lance pour de vrai
+        shell: pwsh
+        run: |
+          Start-Process sortie\Chat-fusee-installer.exe -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Chat-fusee\Chat-fusee.exe"
+          if (!(Test-Path $exe)) { throw 'pas installé' }
+          $p = Start-Process $exe -ArgumentList '--essai' -PassThru -RedirectStandardOutput sortie\essai.txt
+          $null = $p.Handle   # sans ça, ExitCode reste vide
+          if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'trop long' }
+          Get-Content sortie\essai.txt
+          if ($p.ExitCode -ne 0) { throw "code $($p.ExitCode)" }
+      - name: Met en ligne
+        shell: bash
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          t="v$(node -p "require('./package.json').version")"
+          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --title "Chat-fusée $t" --notes "Télécharge **Chat-fusee-installer.exe**, ouvre-le, et c'est parti. Le jeu se met ensuite à jour tout seul."
+          gh release upload "$t" sortie/Chat-fusee-installer.exe --clobber

@@ -1,0 +1,44 @@
+{
+ "name": "chat-fusee",
+ "productName": "Chat-fusée",
+ "version": "1.0.0",
+ "description": "Chat-fusée, le jeu",
+ "author": "Chat-fusee",
+ "private": true,
+ "main": "main.js",
+ "scripts": {
+  "start": "electron .",
+  "exe": "electron-builder --win dir --x64 --publish never && makensis -V2 outils/installateur.nsi"
+ },
+ "devDependencies": {
+  "electron": "45.8.2",
+  "electron-builder": "26.18.0"
+ },
+ "build": {
+  "appId": "fr.chatfusee.jeu",
+  "productName": "Chat-fusee",
+  "directories": {
+   "output": "sortie"
+  },
+  "files": [
+   "main.js",
+   "source.json",
+   "attente.html",
+   "package.json"
+  ],
+  "extraResources": [
+   {
+    "from": "jeu",
+    "to": "jeu"
+   }
+  ],
+  "electronLanguages": [
+   "fr",
+   "en-US"
+  ],
+  "win": {
+   "signExecutable": false,
+   "icon": "icone.ico"
+  }
+ }
+}
