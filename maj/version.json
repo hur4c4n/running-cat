@@ -1,11 +1,11 @@
 {
- "v": 1,
+ "v": 2,
  "fichiers": {
   "index.html": "72b1d56b2ec8613e6184174389b7d413e302a532d856680b9b1867f223f7482e",
   "peerjs.min.js": "7604d8c31bec4f134b0d15c2d80b1d095ea18af005354f439f14291fcd7b4168",
   "cage.js": "e7046d9ed16d64cc67b7c9b94ecd610c8250ab605963ef70e6da8807abdd7f0f",
   "cat.js": "e77f3237f56bfd36ab47412b3e9d6337abe96276046d4fc0e836bb34d145286e",
-  "game.js": "00dab95bb0a906d0e91e0a17f6af8f1dcb9862b645df2e4c1e35ece4ef259ebc",
+  "game.js": "5ac9435ccb9afef149bc39364467339ca3c493f921ecbc259118b222a39dceb4",
   "intro.mp4": "ffd880e2b895e77042cbdbb163249deeabb5956939799278ca29d8fff1be64cd",
   "intro_en.mp4": "8ff1a8da3a369fb5159396c3c593deb4278307f981e65ded3a35c73dd4c7ff6d",
   "lib.js": "0ce7ee4f1fd4ae77b3c6ed1f5f04b4903744ec0d90235ffa2750d25fd9b100b3",
