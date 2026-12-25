@@ -1,12 +1,12 @@
 {
- "v": 30,
+ "v": 31,
  "fichiers": {
   "index.html": "e0a76b6b9de0c36117d26562893736c418a602f5fa79a49f9ae4337be50004d1",
   "peerjs.min.js": "7604d8c31bec4f134b0d15c2d80b1d095ea18af005354f439f14291fcd7b4168",
   "cage.js": "e7046d9ed16d64cc67b7c9b94ecd610c8250ab605963ef70e6da8807abdd7f0f",
   "cat.js": "e77f3237f56bfd36ab47412b3e9d6337abe96276046d4fc0e836bb34d145286e",
   "chaton.js": "17ff0437f1c6bb0133b022ad65887a6ebdb17556b81d901fee7918c25af880f7",
-  "game.js": "4b330b0175aab29a3a49cee3b683a1b44f6a58d4f80ccec39a8efa3fb756e89f",
+  "game.js": "d276ec33da0dcb05b6e4612480f52f1d610cb80c64f3ecd131d93cf5a2e6abb5",
   "intro.mp4": "3054352db41691c81a38174b92ff8d8d23c89b763112c8b0deff7d38df2aed91",
   "intro_en.mp4": "a6c06af7408cb8d0905f0fc0cbf76cc151fecd58cf807b01373d3c32fefd1e79",
   "lib.js": "0ce7ee4f1fd4ae77b3c6ed1f5f04b4903744ec0d90235ffa2750d25fd9b100b3",
