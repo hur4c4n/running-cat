@@ -599,6 +599,123 @@ function grimpe() {
   if (vers > .4 && f > ferme.EC.haut + .04) { S.lache = .5; S.glide = .4; v.y = 4; v.z = 4.8; return; }      // en haut : il se hisse sur le dôme
   const vy = vers > .4 ? S.run ? 5 : 3.4 : vers < -.4 ? -3.6 : 0; S.monte = true; S.coyote = .1; S.jumps = 0; v.y = vy - GRAVITY * H; v.x = (q.x - p.x) * 7; v.z = (b - q.r - (S.mamie ? .66 : .6)) * 7; S.ter = false; if (vy) { const n = Math.floor(f / .36); if (n !== S.barreau) { S.barreau = n; if (n % 2) sound('step', .5); } }
 }
+// ------------------------------------------------------------------ LES CHEVAUX, dans le troisième enclos : autant de chevaux que de chats dans la partie, un par chat, à sa couleur
+// Ils se promènent, broutent le sol, mâchent, regardent les joueurs. Tout dépend de S.time et d'un tirage fixe : ils sont au même endroit chez tous les joueurs, sans rien envoyer.
+const chevaux = (() => {
+// Le cheval en facettes. CHEVAL() rend {pièce: [[a, b, c, matière], …]} ; il regarde vers +z, pieds à y = 0. ROBES : les couleurs des cinq chevaux
+const ROBES = {
+  alezan: {A: 0xde6a14, B: 0xd05f10, C: 0xbd520c, M: 0x54292a, N: 0x3c1c1c, W: 0xffe6c8, H: 0x4a4042, Y: 0xfff0d8, K: 0x080607, S: 0x33201d},
+  gris: {A: 0xd3c8c8, B: 0xc6bbbc, C: 0xb7acae, M: 0x4d464b, N: 0x363136, W: 0xffe9d0, H: 0x4a4346, Y: 0xfff0d8, K: 0x080607, S: 0x2e292c},
+  noir: {A: 0x4b434c, B: 0x423b44, C: 0x39333b, M: 0x353037, N: 0x242027, W: 0xfaf4f4, H: 0x4a4346, Y: 0xfff0e0, K: 0x080607, S: 0x1f1b21},
+  palomino: {A: 0xe6a656, B: 0xd99a4b, C: 0xc98a3e, M: 0xf0cf86, N: 0xdfba6c, W: 0xfff0dc, H: 0x4a4042, Y: 0xfff0d8, K: 0x080607, S: 0x3a2a24},
+  bai: {A: 0xb8452f, B: 0xa93c29, C: 0x983423, M: 0x4e1c20, N: 0x3e1519, W: 0xffe6cc, H: 0x4a4042, Y: 0xfff0d8, K: 0x080607, S: 0x2f1a1a}};
+function CHEVAL() {
+  let T = [], Q = ''; const D = {};
+  const sub = (a, b) => a.map((v, i) => v - b[i]), add = (a, b) => a.map((v, i) => v + b[i]), mul = (a, k) => a.map(v => v * k), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), cr = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], len = a => Math.hypot(...a), nor = a => mul(a, 1 / (len(a) || 1)), moy = l => mul(l.reduce(add), 1 / l.length);
+  /** une grande facette (3 ou 4 coins), d'une seule lumière, qui regarde à l'opposé du point o ; k : matière, ou fonction de la normale */
+  const face = (P, k, o) => { let n = P.length > 3 ? cr(sub(P[2], P[0]), sub(P[3], P[1])) : cr(sub(P[1], P[0]), sub(P[2], P[0])); if (len(n) < 1e-7) return; if (dot(n, sub(moy(P), o)) < 0) { P = [...P].reverse(); n = mul(n, -1); } n = nor(n); const m = typeof k === 'function' ? k(n) : k; for (let i = 1; i < P.length - 1; i++) if (len(cr(sub(P[i], P[0]), sub(P[i + 1], P[0]))) > 1e-7) T.push([P[0], P[i], P[i + 1], m, n, Q]); };
+  const poil = n => n[1] > .3 ? 'A' : n[1] > -.25 ? 'B' : 'C', crin = n => n[1] > .15 ? 'M' : 'N';
+  const peau = (R, col, b0, b1) => { const n = R[0].length; for (let j = 0; j < R.length - 1; j++) { const o = moy([...R[j], ...R[j + 1]]); for (let i = 0; i < n; i++) { const k = col(i, j); if (k) face([R[j][i], R[j][(i + 1) % n], R[j + 1][(i + 1) % n], R[j + 1][i]], k, o); } } for (const [q, r, v] of [[R[0], R[1], b0], [R[R.length - 1], R[R.length - 2], b1]]) if (v) { const m = moy(q), o = moy(r), nn = nor(sub(m, o)); for (let i = 0; i < n; i++) { const t0 = T.length; face([q[i], q[(i + 1) % n], m], v === true ? poil : v, o); if (T.length > t0) T[t0][4] = nn; } } };
+  const fait = (nom, f) => { T = []; Q = nom; f(); D[nom] = T; }, mir = (P, e) => P.map(([x, y, z]) => [x * e, y, z]);
+  // le tronc et l'encolure : une seule peau. Chaque anneau va du point du dessus au point du dessous (z, y), avec sa demi-largeur
+  const TR = [[[-.79, 1.36], [-.76, 1.04], .18], [[-.68, 1.49], [-.66, .95], .31], [[-.47, 1.56], [-.47, .89], .35], [[-.22, 1.54], [-.22, .85], .35], [[0, 1.5], [.02, .82], .34], [[.22, 1.52], [.3, .82], .34], [[.31, 1.57], [.48, .82], .335], [[.39, 1.64], [.66, .88], .3], [[.48, 1.79], [.745, 1.2], .24], [[.59, 1.98], [.825, 1.54], .172], [[.7, 2.17], [1.0, 1.7], .125]];
+  const anneau = ([H, B, w]) => { const l = [[0, 0], [.6, .1], [1, .46], [.66, .86], [0, 1]].map(([x, t]) => { const p = mix(H, B, t); return [x * w, p[1], p[0]]; }); return [...l, ...l.slice(1, -1).reverse().map(p => [-p[0], p[1], p[2]])]; };
+  // le tronc laisse un trou à 6 coins là où chaque patte se soude : même peau, aucune coupure
+  const AN = TR.map(anneau);
+  fait('corps', () => peau(AN.slice(0, 8), (i, j) => (i === 2 || i === 5) && (j === 1 || j === 2 || j === 5 || j === 6) ? null : poil, true, true));
+  /** demi-largeur du cou au point (z, y) */
+  const surCou = (z, y) => { let b = 9, w = .2; for (let i = 4; i < 10; i++) for (let u = 0; u <= 1; u += .1) for (let v = 0; v <= 1; v += .05) { const p = mix(mix(TR[i][0], TR[i + 1][0], u), mix(TR[i][1], TR[i + 1][1], u), v), d = Math.hypot(p[0] - z, p[1] - y); if (d < b) { b = d; w = (TR[i][2] + (TR[i + 1][2] - TR[i][2]) * u) * (v < .1 ? v * 6 : v < .46 ? .6 + (v - .1) / .9 : 1); } } return w; };
+  fait('tete', () => {
+    // du bas du cou au bout du museau : une seule peau, sans fente derrière la mâchoire
+    const an = ([zh, yh], [zb, yb], wh, wm, wb, m = .52) => { const M = mix([zh, yh], [zb, yb], m); return [[0, yh, zh], [wh, yh, zh], [wm, M[1], M[0]], [wb, yb, zb], [0, yb, zb], [-wb, yb, zb], [-wm, M[1], M[0]], [-wh, yh, zh]]; };
+    const R = [anneau([[.7, 2.15], [.895, 1.565], .186]).map((q, i) => i === 4 ? [0, 1.64, .885] : q), an([.83, 2.23], [.93, 1.645], .115, .2, .115), an([1.07, 2.11], [1.09, 1.575], .105, .186, .108), an([1.19, 1.985], [1.165, 1.55], .09, .142, .084), an([1.31, 1.87], [1.24, 1.515], .08, .124, .078), an([1.46, 1.725], [1.375, 1.43], .083, .126, .082), an([1.495, 1.65], [1.43, 1.45], .06, .094, .062)];
+    Q = 'cou'; peau(AN.slice(7, 10).concat([R[0]]), () => poil, false, false); Q = 'tete';
+    // la face : une même lumière sur toute la joue, pour ne pas voir de cassures
+    const t0 = T.length; peau(R, (i, j) => j > 3 ? 'W' : (i === 0 || i === 7) && j > 0 ? n => n[2] > .4 ? 'W' : poil(n) : poil, false, 'W');
+    { const G = {}, cote = t => { const c = moy(t.slice(0, 3)); return Math.abs(t[4][0]) > .5 ? (c[0] > 0 ? 1 : -1) : 0; }, L = T.slice(t0).filter(cote); for (const t of L) { const k = cote(t); G[k] = add(G[k] || [0, 0, 0], t[4]); } for (const t of L) { t[4] = nor(mix(t[4], nor(G[cote(t)]), .42)); if (t[3] !== 'W') t[3] = 'B'; } }
+    // l'œil : un carré clair bien droit et sa pupille ; au-dessus, un gros sourcil
+    const [a, b, c] = [R[1][1], R[2][1], mix(R[1][2], R[2][2], .5)], n0 = nor(cr(sub(b, a), sub(c, a))), N = n0[0] < 0 ? mul(n0, -1) : n0, X = (z, y) => a[0] - (N[1] * (y - a[1]) + N[2] * (z - a[2])) / N[0];
+    const plaque = (Q, h, k, e, b = -.09) => { const F = Q.map(([z, y]) => [X(z, y) + h, y, z]), A = Q.map(([z, y]) => [X(z, y) + b, y, z]), o = moy([...F, ...A]), g = mir([o], e)[0]; face(mir(F, e), k, g); for (let i = 0; i < 4; i++) face(mir([A[i], A[(i + 1) % 4], F[(i + 1) % 4], F[i]], e), k, g); };
+    for (const e of [1, -1]) {
+      plaque([[.872, 2.09], [1.052, 2.03], [1.052, 1.885], [.872, 1.885]], .014, 'Y', e); plaque([[.932, 2.066], [1.026, 2.034], [1.026, 1.915], [.932, 1.915]], .022, 'K', e);
+      plaque([[.845, 2.15], [1.085, 2.07], [1.085, 2.005], [.845, 2.085]], .05, 'S', e, -.02);
+      { const [A, B, C, E] = [R[4][1], R[5][1], R[5][2], R[4][2]], n = nor(cr(sub(B, A), sub(E, A))), s = n[0] < 0 ? -1 : 1, g = (u, v, h) => add(mix(mix(A, B, u), mix(E, C, u), v), mul(n, h * s)), Q = [[.62, .5], [.8, .38], [.9, .6], [.74, .8]], F = mir(Q.map(q => g(...q, .008)), e), D0 = mir(Q.map(q => g(...q, -.02)), e), o = moy([...F, ...D0]); face(F, 'S', moy(D0)); for (let i = 0; i < 4; i++) face([D0[i], D0[(i + 1) % 4], F[(i + 1) % 4], F[i]], 'S', o); }
+      const O = [[[.03, 2.17, .74], [.13, 2.06, .74], [.13, 2.07, .87], [.035, 2.19, .88]], [[.04, 2.32, .765], [.15, 2.29, .75], [.145, 2.29, .885], [.05, 2.32, .885]], [[.09, 2.45, .835], [.112, 2.45, .835], [.112, 2.445, .855], [.09, 2.445, .855]]].map(l => mir(l, e)); peau(O, i => i === 2 ? 'C' : poil, false, 'A');
+      Q = 'cou';
+      // la crinière : trois grosses mèches qui se chevauchent
+      [[[.8, 2.25], [.59, 2.09], [.47, 1.64], [.57, 1.79], [.73, 2.03]], [[.65, 2.14], [.45, 1.84], [.29, 1.44], [.42, 1.6], [.6, 1.84]], [[.5, 1.9], [.31, 1.61], [.08, 1.29], [.26, 1.45], [.46, 1.68]]].forEach((L, q) => { const ep = [.095, .078, .058][q], O = L.map(([z, y], i) => [i < 2 ? .075 : surCou(z, y) + ep * (i === 2 ? .7 : 1), y + (i < 2 ? .02 : 0), z]), I = L.map(([z, y], i) => [i < 2 ? 0 : Math.max(0, surCou(z, y) - .04), y - (i < 2 ? .05 : 0), z]), o = mir([moy([...O, ...I])], e)[0]; const Z = mir(O, e), J = mir(I, e); face([Z[0], Z[1], Z[2]], 'M', o); face([Z[0], Z[2], Z[3], Z[4]], 'N', o); for (let i = 0; i < 5; i++) face([J[i], J[(i + 1) % 5], Z[(i + 1) % 5], Z[i]], 'N', o); }); Q = 'tete'; }
+    Q = 'cou';
+    // la crête : elle ferme le dessus de la nuque, entre les mèches
+    peau([[.84, 2.27], [.72, 2.21], [.59, 2.1], [.45, 1.86], [.31, 1.62], [.2, 1.5]].map(([z, y], i) => { const w = i > 4 ? .02 : .085; return [[w, y - .1, z + .03], [w * .55, y + .02, z], [-w * .55, y + .02, z], [-w, y - .1, z + .03]]; }), i => i === 1 ? 'M' : 'N', 'N', 'N');
+    Q = 'tete';
+    // la frange : un gros coin qui avance sur le front
+    peau([[[.05, 2.2, .72], [.045, 2.27, .74], [-.045, 2.27, .74], [-.05, 2.2, .72]], [[.15, 2.12, .87], [.095, 2.32, .87], [-.095, 2.32, .87], [-.15, 2.12, .87]], [[.165, 2.05, 1], [.11, 2.25, 1.05], [-.11, 2.25, 1.05], [-.165, 2.05, 1]], [[.135, 1.99, 1.14], [.09, 2.09, 1.18], [-.09, 2.09, 1.18], [-.135, 1.99, 1.14]]], i => i === 1 ? 'M' : 'N', 'N', 'N');
+  });
+  // la queue : large, qui part vers l'arrière puis tombe en pointe
+  fait('queue', () => peau([[[-.64, 1.52], [-.72, 1.34], .06], [[-.92, 1.45], [-.82, 1.22], .095], [[-1.12, 1.0], [-.89, .96], .12], [[-1.09, .74], [-.91, .72], .1], [[-.945, .44], [-.925, .44], .008]].map(([H, B, w]) => { const M = mix(H, B, .45); return [[0, H[1], H[0]], [w, M[1], M[0]], [w * .5, B[1], B[0]], [-w * .5, B[1], B[0]], [-w, M[1], M[0]]]; }), () => crin, 'M', 'N'));
+  // les pattes : 6 pans, soudées au trou du tronc (anneaux a, b, c de l'arrière vers l'avant), jusqu'au sabot
+  const patte = (e, [a, b, c], x, L) => { const R = [[AN[c][2], AN[b][2], AN[a][2], AN[a][3], AN[b][3], AN[c][3]].map(p => [p[0] * e, p[1], p[2]]), ...L.map(([y, z, r, rz, , dx = 0]) => [[.62, .87], [1, 0], [.62, -.87], [-.62, -.87], [-1, 0], [-.62, .87]].map(([u, v]) => [(x + dx + u * r) * e, y, z + v * rz]))]; peau(R, (i, j) => j && L[j - 1][4] || (n => n[1] > .3 ? 'A' : n[2] < -.6 ? 'C' : 'B'), false, 'H'); };
+  for (const [n, e] of [['G', 1], ['D', -1]]) {
+    fait('avant' + n, () => patte(e, [5, 6, 7], .205, [[.86, .5, .108, .175, '', .032], [.6, .53, .11, .135], [.36, .535, .096, .118, 'W'], [.2, .545, .1, .125, 'W'], [.145, .575, .112, .15, 'H'], [0, .61, .135, .185]]));
+    fait('arriere' + n, () => patte(e, [1, 2, 3], .21, [[1, -.45, .125, .27, '', .025], [.78, -.51, .13, .205], [.6, -.65, .108, .145], [.38, -.655, .096, .12, 'W'], [.2, -.645, .1, .125, 'W'], [.145, -.615, .112, .15, 'H'], [0, -.58, .135, .185]])); }
+  return D;
+}
+
+  const K = .8, D = CHEVAL(), ROBE = {0: 'palomino', 1: 'bai', 2: 'noir', 3: 'gris', 5: 'alezan'}, {E3} = ferme, cle = v => v.map(x => x.toFixed(4)).join();
+  // ---- le squelette : [parent, articulation]
+  const OS = {corps: [null, [0, 1.2, 0]], cou: ['corps', [0, 1.32, .46]], tete: ['cou', [0, 1.97, .8]], queue: ['corps', [0, 1.44, -.68]], avantG: ['corps', [.2, 1.08, .5]], avantD: ['corps', [-.2, 1.08, .5]], arriereG: ['corps', [.21, 1.15, -.46]], arriereD: ['corps', [-.21, 1.15, -.46]], genouAvG: ['avantG', [.205, .58, .53]], genouAvD: ['avantD', [-.205, .58, .53]], genouArG: ['arriereG', [.21, .6, -.65]], genouArD: ['arriereD', [-.21, .6, -.65]]}, NOM = Object.keys(OS), ix = n => NOM.indexOf(n);
+  // ---- une seule peau : chaque point suit un ou deux os
+  const lisse = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, tronc = new Set(D.corps.flatMap(t => t.slice(0, 3).map(cle))), nuque = new Map();
+  const poids = (v, q, crin) => { const k = cle(v), c = ix('corps'); if (crin) { const s = ((v[2] - .5) * .3 + (v[1] - 1.25) * .68) / .5525; return s < .75 ? [ix('cou'), c, .66 + .34 * lisse(-.1, .45, s)] : [ix('tete'), ix('cou'), lisse(.8, 1.3, s)]; }      // la crinière suit le cou, pas le dos
+    if (q === 'corps' || tronc.has(k)) return [c, c, 1]; if (q === 'queue') return [ix(q), c, lisse(-.6, -.85, v[2])]; if (nuque.has(k)) return nuque.get(k);
+    if (q === 'cou') { const s = ((v[2] - .5) * .3 + (v[1] - 1.25) * .68) / .5525, a = lisse(0, .5, s), w = s < .75 ? [ix('cou'), c, a] : [ix('tete'), ix('cou'), lisse(.8, 1.3, s)]; nuque.set(k, w); return w; }
+    if (q === 'tete') return [ix(q), c, 1]; const g = 'genou' + (q[1] === 'v' ? 'Av' : 'Ar') + q.slice(-1); return [ix(g), ix(q), v[1] < .55 ? 1 : v[1] < .65 ? .5 : 0]; };
+  const lots = {p: [], n: [], m: [], si: [], sw: []}; for (const n of ['corps', 'tete', 'queue', 'avantG', 'avantD', 'arriereG', 'arriereD']) for (const t of [...D[n]].sort((a, b) => (b[5] === 'cou') - (a[5] === 'cou'))) for (let i = 0; i < 3; i++) { const [a, b, w] = poids(t[i], t[5], t[5] === 'cou' && /[MN]/.test(t[3])); lots.p.push(...t[i]); lots.n.push(...t[4]); lots.m.push(t[3]); lots.si.push(a, b, 0, 0); lots.sw.push(w, 1 - w, 0, 0); }
+  const mat = new T.MeshLambertMaterial({vertexColors: true}), fA = (l, n) => new T.Float32BufferAttribute(l, n), pos = fA(lots.p, 3), nor = fA(lots.n, 3), si = new T.Uint16BufferAttribute(lots.si, 4), sw = fA(lots.sw, 4), robes = {};
+  const robe = k => { if (robes[k]) return robes[k]; const g = new T.BufferGeometry(), c = {}, l = []; for (const m of lots.m) l.push(...(c[m] = c[m] || new mat.color.constructor(ROBES[ROBE[k]][m]).toArray())); g.setAttribute('position', pos); g.setAttribute('normal', nor); g.setAttribute('color', fA(l, 3)); g.setAttribute('skinIndex', si); g.setAttribute('skinWeight', sw); g.computeBoundingSphere(); return robes[k] = g; };
+  // ---- l'enclos : a le long (0 à 8,6), e en travers (0 à 6,2)
+  const pt = (a, e) => [E3[0][0] - a * .953 - e * .303, E3[0][1] - a * .303 + e * .953], C0 = pt(4.3, 3.1), h = (a, b, c) => { const x = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453; return x - Math.floor(x); };
+  // l'herbe qu'ils broutent
+  const teinte = new mat.color.constructor(), H0 = cabane.pile(); for (let i = 0; i < 46; i++) { const [x, z] = pt(.5 + (i % 9 + h(i, 1, 0)) * .84, .5 + (Math.floor(i / 9) + h(i, 2, 0)) * .9), y = ground(x, z); for (let k = 0; k < 7; k++) { const a = k / 7 * 6.283 + h(i, k, 3), n = Math.sin(a), c = Math.cos(a), l = .1 + h(i, k, 4) * .14, X = x + n * .05, Z = z + c * .05; teinte.set(k % 3 ? 0x5bab2c : 0x7cc63c).multiplyScalar(.86 + h(i, k, 5) * .14); for (const f of [-3, 3]) H0.tri([X + c * .025, y - .02, Z - n * .025], [X - c * .025, y - .02, Z + n * .025], [X + n * l * .5, y + l, Z + c * l * .5], teinte.getHex(), [X + n * f, y, Z + c * f]); } }
+  const touffes = H0.mesh(); touffes.name = 'touffes'; touffes.receiveShadow = true; scene.add(touffes);
+  // ---- la promenade. Chaque étape dure ETAPE secondes : tourner, marcher, puis brouter ou regarder. Chacun reste dans sa part de l'enclos : ils ne se rentrent jamais dedans
+  const ETAPE = 17, VIT = .75, TOURNE = 1.15, ang = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const but = (i, n, k) => { const s = k % 2 ? 1 : -1, r = s * (.45 + h(i, k, 11) * .55), q = h(i, k, 12) * 2 - 1; return n === 1 ? pt(4.3 + r * 2.8, 3.1 + q * 1.7) : n === 2 ? pt(i ? 6.45 : 2.15, 3.1 + r * 1.7).map((v, j) => v + (j ? -.303 : -.953) * q * .85) : pt((i % 2 ? 6.45 : 2.15) + r * .85, (i > 1 ? 4.65 : 1.55) + q * .3); };
+  const cap = (i, n, k) => { const a = but(i, n, k - 1), b = but(i, n, k); return Math.atan2(b[0] - a[0], b[1] - a[1]); };
+  /** Où est le cheval i (sur n) à cet instant ; w : il marche (0 à 1), d : mètres faits, r : secondes depuis qu'il est arrivé */
+  function ou(i, n, t) { t += i * 5.3 + 40; const k = Math.floor(t / ETAPE), u = t - k * ETAPE, a = but(i, n, k - 1), b = but(i, n, k), y0 = cap(i, n, k - 1), dy = ang(cap(i, n, k) - y0), tt = Math.abs(dy) / TOURNE, l = Math.hypot(b[0] - a[0], b[1] - a[1]), tm = l / VIT, m = clamp((u - tt) / tm, 0, 1), f = doux(m) * .25 + m * .75; return {k, a: y0 + dy * doux(clamp(u / tt, 0, 1)), x: a[0] + (b[0] - a[0]) * f, z: a[1] + (b[1] - a[1]) * f, d: l * f, tourne: u < tt ? Math.sin(u / tt * Math.PI) : 0, w: Math.min(1, m * 10, (1 - m) * 10), r: u - tt - tm, reste: ETAPE - tt - tm}; }
+  /** Les chats de la partie : [numéro du joueur, personnage] ; la mamie n'a pas de cheval */
+  const chats = () => { const l = [[Co.play ? Co.slot : 0, S.mamie ? 4 : S.kind]]; if (Co.play) for (const m of Co.mates) if (m.in) l.push([m.slot, m.z]); return l.filter(q => ROBE[q[1]]).sort((a, b) => a[0] - b[0]).slice(0, 4); };
+  const list = [0, 1, 2, 3].map(i => { const g = new T.Group(), o = {}, L = []; for (const n of NOM) { const [p, q] = OS[n], b = o[n] = new T.Bone(), r = p ? OS[p][1] : [0, 0, 0]; b.position.set(...q.map((v, j) => v - r[j])); (p ? o[p] : g).add(b); L.push(b); } const m = new T.SkinnedMesh(robe(0), mat); m.name = g.name = 'cheval'; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); g.updateMatrixWorld(true); m.bind(new T.Skeleton(L)); g.scale.setScalar(K); g.visible = false; scene.add(g);
+    const b = new C.Body({mass: 0, type: C.Body.KINEMATIC, material: base, collisionFilterGroup: G.STATIC, collisionFilterMask: -1, allowSleep: false}); b.addShape(new C.Box(new C.Vec3(.27, .56, .62)), new C.Vec3(0, .62, -.03)); return {i, g, o, m, b, on: false, x: 0, z: 0, a: 0, vu: false, bas: 0, reg: 0, ty: 0, souf: 4 + i * 3, pas: 0, mord: 0, curieux: 2.8}; });
+  const temps = () => S.mode === 'menu' ? S.clock % 600 : S.time, va = V(), vb = V(), vc = V(), mt = new T.Matrix4(), nez = V();
+  return {list, ou, but, chats, pt, touffes, robe,
+    /** Collisions : on ne passe pas à travers un cheval. Coupées quand on est loin */
+    step() { const n = chats().length, t = temps(); for (const q of list) { const p = q.i < n ? ou(q.i, n, t) : null, on = !!p && Math.hypot(p.x - pl.position.x, p.z - pl.position.z) < 14; if (on !== q.on) { q.on = on; if (on) world.addBody(q.b); else world.removeBody(q.b); } if (on) { q.b.position.set(p.x, ground(p.x, p.z), p.z); q.b.quaternion.setFromEuler(0, p.a, 0); } } },
+    draw(dt) {
+      const t = temps(), l = chats(), n = l.length, dc = Math.hypot(cam.position.x - C0[0], cam.position.z - C0[1]), vu = dc < (ren.soft ? 42 : 115); touffes.visible = vu && dc < 70;
+      for (const q of list) { const ici = vu && q.i < n; q.g.visible = ici; if (!ici) { q.vu = false; continue; } const p = ou(q.i, n, t), {o} = q; q.m.geometry = robe(l[q.i][1]);
+        // un chat arrive ou part : les chevaux changent de coin en douceur
+        const f = q.vu ? 1 - Math.exp(-(Math.hypot(p.x - q.x, p.z - q.z) > .3 ? 1.5 : 30) * dt) : 1; q.vu = true; q.x += (p.x - q.x) * f; q.z += (p.z - q.z) * f; q.a += ang(p.a - q.a) * f;
+        const s = Math.sin(q.a), c = Math.cos(q.a), hy = (u, v) => ground(q.x + s * u + c * v, q.z + c * u - s * v), y = [hy(.42, 0), hy(-.42, 0), hy(0, .2), hy(0, -.2)]; va.set(s, (y[0] - y[1]) / .84, c).normalize(); vb.set(c, (y[2] - y[3]) / .4 * .4, -s).normalize(); vc.crossVectors(va, vb).normalize(); vb.crossVectors(vc, va); q.g.quaternion.setFromRotationMatrix(mt.makeBasis(vb, vc, va)); q.g.position.set(q.x, (y[0] + y[1]) / 2 - .02, q.z);
+        // un joueur tout près : il lève la tête, le regarde un moment, puis se remet à brouter
+        let md = 9, mx = 0, mz = 0; const voit = v => { const d = Math.hypot(v.x - q.x, v.z - q.z); if (d < md && Math.abs(v.y - y[0]) < 3) { md = d; mx = v.x; mz = v.z; } }; if (S.mode === 'play') { if (!S.cap) voit(pl.position); for (const m of Co.up) voit(m.p); }
+        const da = ang(Math.atan2(mx - q.x, mz - q.z) - q.a), voir = md < 2.6 && q.curieux > 0 && p.r > 0 && Math.abs(da) < 2 ? 1 : 0; if (md > 3.6) q.curieux = 2.8; else if (md < 2.6 && p.r > 0) q.curieux -= dt; q.reg += (voir - q.reg) * (1 - Math.exp(-4 * dt)); q.ty += ((voir ? clamp(da, -1, 1) : 0) - q.ty) * (1 - Math.exp(-4 * dt));
+        // brouter : la tête descend au sol, il arrache l'herbe, puis il la relève un moment pour mâcher
+        const rep = p.r > .3 && p.reste - p.r > 1.3, cyc = 6.2, u = rep ? (p.r - .3) % cyc : 0, mange = rep && u < 4.6 && p.reste - p.r > 1.6 ? 1 : 0; q.bas += (mange - q.bas) * (1 - Math.exp(-2.6 * dt)); const bas = doux(clamp(q.bas * 1.04, 0, 1)) * (1 - q.reg), croq = bas > .9 ? Math.sin(t * 7.5 + q.i) : 0, mache = rep && !mange && bas < .4 ? Math.sin(t * 9) : 0;
+        const ph = p.d / .62 * Math.PI + (p.tourne ? t * 6 : 0), am = Math.max(p.w, p.tourne * .5), R = .36 * am, PI = Math.PI, pa = [[o.avantG, o.genouAvG, 0], [o.avantD, o.genouAvD, PI], [o.arriereG, o.genouArG, PI * 1.25], [o.arriereD, o.genouArD, PI * .25]];
+        pa.forEach(([h1, g1, d], j) => { h1.rotation.x = -Math.sin(ph + d) * R; g1.rotation.x = Math.max(0, Math.cos(ph + d)) * am * (j < 2 ? .75 : .55); });
+        if (bas > .02) { o.avantG.rotation.x -= .16 * bas; o.avantD.rotation.x += .14 * bas; }      // une patte devant, l'autre derrière, pour se pencher
+        o.corps.position.y = 1.2 + Math.abs(Math.sin(ph)) * .022 * am - .03 * bas; o.corps.rotation.set(.1 * bas, 0, Math.sin(ph) * .018 * am);
+        o.cou.rotation.set(1.7 * bas + Math.sin(ph * 2) * .035 * am + .05 * Math.sin(t * .8 + q.i) * (1 - bas) - q.reg * .06, q.ty * .5 + Math.sin(t * .43 + q.i * 2) * .1 * (1 - am) * (1 - q.reg), 0, 'YXZ');
+        o.tete.rotation.set(-.85 * bas + croq * .09 + mache * .025 - Math.sin(ph * 2) * .03 * am, q.ty * .5 + (bas > .5 ? Math.sin(t * .9 + q.i) * .16 : Math.sin(t * .31 + q.i * 3) * .16 * (1 - q.reg)), 0, 'YXZ');
+        o.queue.rotation.set(.06 + Math.sin(t * 1.1 + q.i) * .05, 0, Math.sin(t * 1.7 + q.i * 2) * .16 + Math.max(0, Math.sin(t * .6 + q.i) - .75) * Math.sin(t * 9) * 1.4);
+        // les bruits et les brins d'herbe
+        const dp = Math.hypot(cam.position.x - q.x, cam.position.z - q.z), np = Math.floor(ph / PI); if (np !== q.pas) { q.pas = np; if (p.w > .5 && dp < 14 && S.mode === 'play') sound('step', .45 - dp / 34); }
+        const mo = croq > .8; if (mo && !q.mord && dt && dp < 24) { q.g.updateMatrixWorld(true); nez.set(0, -.42, .62).applyMatrix4(o.tete.matrixWorld); for (let j = 0; j < 4; j++) ember(nez, V((Math.random() - .5) * 1.1, .5 + Math.random() * .8, (Math.random() - .5) * 1.1), .035 + Math.random() * .03, .4, j % 2 ? 0x6fbf35 : 0x4c9a24); } q.mord = mo;
+        if ((q.souf -= dt) < 0) { q.souf = 9 + Math.random() * 12; if (S.mode === 'play' && dp < 12) sound('souffle', .4 - dp / 34); } }
+    }};
+})();
 // ------------------------------------------------------------------ LES DEUX POULES DE L'ENCLOS
 // Elles vont d'une touffe d'herbe à l'autre, picorent, avalent, grattent le sol. Tout dépend de S.time et d'un tirage fixe : elles sont au même endroit chez tous les joueurs, sans rien envoyer.
 // Seules les réactions (regarder un joueur, battre des ailes) sont propres à chaque écran.
@@ -836,7 +953,7 @@ function lilyLand() { const p = pl.position, v = pl.velocity, was = S.lily; if (
 function lilyHold(b, y0) { if (b.velocity.y > 0 || b.position.y > .6 || !(water(b.position.x, b.position.z) > 0)) return; const t = lilyTop(b.position.x, b.position.z, 0); if (t && y0 >= t.h - .06 && b.position.y < t.h + .09) { b.position.y = t.h + .09; b.velocity.y = 0; b.velocity.x += (t.q.vx - b.velocity.x) * .25; b.velocity.z += (t.q.vz - b.velocity.z) * .25; } }
 /** À chaque pas : l'eau bouge, et tout ce qui y tombe éclabousse */
 function waterStep() {
-  eau.step(); cabane.step(); poules.step(); oeufs.step(); taureau.step(); { const who = eau.halo.filter((c, i) => (i || !S.doll) && eau.clock - c.t < .2 && c.near).map(c => [c.x, c.y]); if (S.doll) { const b = (S.doll.lost ? P.head : P.body).b.position; if (b.y < eau.wave(b.x, b.z) + .02) who.push([b.x, b.z]); } lilyStep(who); } if (S.mode === 'menu' || S.rise) return; if (S.doll) { for (const p of parts) eau.track(p, p.b.position.x, p.b.position.y - .12, p.b.position.z, H, p === P.body ? .9 : p === P.head ? .6 : .22, p === P.body || S.doll.lost); return; }
+  eau.step(); cabane.step(); chevaux.step(); poules.step(); oeufs.step(); taureau.step(); { const who = eau.halo.filter((c, i) => (i || !S.doll) && eau.clock - c.t < .2 && c.near).map(c => [c.x, c.y]); if (S.doll) { const b = (S.doll.lost ? P.head : P.body).b.position; if (b.y < eau.wave(b.x, b.z) + .02) who.push([b.x, b.z]); } lilyStep(who); } if (S.mode === 'menu' || S.rise) return; if (S.doll) { for (const p of parts) eau.track(p, p.b.position.x, p.b.position.y - .12, p.b.position.z, H, p === P.body ? .9 : p === P.head ? .6 : .22, p === P.body || S.doll.lost); return; }
   const p = pl.position; eau.track('moi', p.x, p.y - R, p.z, H); if (S.bm?.go && water(p.x, p.z) > 0 && p.y < 1.9 && S.tick % 5 === 0) { eau.push(p.x, p.z, .16, .8); for (let i = 0; i < 4; i++) eau.drop(p.x, .05, p.z, (Math.random() - .5) * 4, 1.5 + Math.random() * 2, (Math.random() - .5) * 4, .03 + Math.random() * .04); }
 }
 /** Montagnes du fond : une seule image, dessinée une fois au chargement et collée sur un cylindre qui suit la caméra. Presque gratuit à afficher. */
@@ -2024,17 +2141,20 @@ function anneau(q) {
   if (!q) return; const c = q.k === 3 ? cages.list[q.i] : q.k === 4 ? q : TR, d = dir(view.yaw, 0), v = V(c.x, sol0(c.x, c.z) + (q.k === 3 ? 1.5 : q.k === 4 ? .75 : 1.15), c.z); if (q.k < 3) v.add(V(-d.z * .75, 0, d.x * .75)); v.project(cam); const W = innerWidth, H = innerHeight, ok = v.z < 1, X = ok ? clamp((v.x * .5 + .5) * W, W * .2, W * .72) : W / 2, Y = ok ? clamp((.5 - v.y * .5) * H, H * .2, H * .62) : H * .55, p = q.k === 1 ? TR.av : q.k === 4 ? 0 : prise.p, e = $('act');
   e.style.transform = `translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) translate(-50%,-50px)`; e.style.setProperty('--p', (p * 100).toFixed(1) + '%'); const g = Math.round(190 + 65 * p); e.firstElementChild.firstElementChild.style.background = `rgb(${g},${g},${Math.min(255, g + 6)})`;
 }
-// ------------------------------------------------------------------ LA BULLE DE LA VOITURE : quand un chat s'approche, elle montre ce qu'il faut trouver pour partir avec (bidon, vis, tournevis, roue). Les objets ne sont pas encore dans le jeu
-const BULLE = {pres: 8, loin: 9.5, on: false, w: 0}, bulleP = V();
-function bulleVoiture() {
-  const b = BULLE, e = $('bulle'), c = jardin.voiture, q = S.mode === 'play' && !S.mamie && !S.cap && !S.rise && Math.hypot(pos.x - c.X, pos.z - c.Z) < (b.on ? b.loin : b.pres); if (!q && !b.on) return;
-  c.g.localToWorld(bulleP.set(.05, 1.5, 0)); const d = bulleP.distanceTo(cam.position), v = bulleP.project(cam), on = q && v.z < 1 && Math.abs(v.x) < 1.15;
-  if (on !== b.vu) { b.vu = on; e.classList.toggle('on', on); if (on) e.setAttribute('aria-label', L('bVoit')); if (on && S.clock - (b.der ?? -99) > 2) sound('pop', .5); if (on) b.der = S.clock; } b.on = q; if (!on) return;
-  const W = innerWidth, H = innerHeight, w = Math.min(W * .86, H * .86 * clamp(5.8 / d, .5, 1)), h = w * 290 / 772, X = clamp((v.x * .5 + .5) * W, w / 2 + 6, W - w / 2 - 6), Y = clamp((.5 - v.y * .5) * H, h + Math.min(56, H * .09), H * .8);
-  if (Math.abs(w - b.w) > .5) { b.w = w; e.style.width = w.toFixed(1) + 'px'; } e.style.transform = `translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) translate(-50%,-99%)`;
+// ------------------------------------------------------------------ LES BULLES : quand un chat s'approche de la voiture (bidon, vis, tournevis, roue) ou de l'enclos des chevaux (selle, pomme, brosse, clé), elles montrent ce qu'il faut trouver. Les objets ne sont pas encore dans le jeu
+const bulleP = V(), enclosM = chevaux.pt(4.3, 3.1), BULLES = [
+  {id: 'bulle', tx: 'bVoit', pres: 8, loin: 9.5, r: 290 / 772, t: .86, d0: 5.8, x: () => jardin.voiture.X, z: () => jardin.voiture.Z, p: () => jardin.voiture.g.localToWorld(bulleP.set(.05, 1.5, 0))},
+  {id: 'bulle2', tx: 'bChev', pres: 11, loin: 12.5, r: 345 / 920, t: 1, d0: 8.5, pr: 7.5, x: () => enclosM[0], z: () => enclosM[1], p: () => bulleP.set(enclosM[0], ground(...enclosM) + 2.6, enclosM[1])}];
+function bulles() { for (const b of BULLES) bulle(b); }
+function bulle(b) {
+  const e = $(b.id), q = S.mode === 'play' && !S.mamie && !S.cap && !S.rise && Math.hypot(pos.x - b.x(), pos.z - b.z()) < (b.on ? b.loin : b.pres); if (!q && !b.on) return;
+  b.p(); const d = bulleP.distanceTo(cam.position), v = bulleP.project(cam), on = q && v.z < 1 && Math.abs(v.x) < 1.15;
+  if (on !== !!b.vu) { b.vu = on; e.classList.toggle('on', on); if (on) e.setAttribute('aria-label', L(b.tx)); if (on && S.clock - (b.der ?? -99) > 2) sound('pop', .5); if (on) b.der = S.clock; } b.on = q; if (!on) return;
+  const W = innerWidth, H = innerHeight, w = Math.min(W * .86, H * b.t * clamp(b.d0 / d, .5, 1) * (b.pr ? clamp(d / b.pr, .55, 1) : 1)), h = w * b.r, X = clamp((v.x * .5 + .5) * W, w / 2 + 6, W - w / 2 - 6), Y = clamp((.5 - v.y * .5) * H, h + Math.min(56, H * .09), H * .8);
+  if (Math.abs(w - (b.w || 0)) > .5) { b.w = w; e.style.width = w.toFixed(1) + 'px'; } e.style.transform = `translate(${X.toFixed(1)}px,${Y.toFixed(1)}px) translate(-50%,-99%)`;
 }
 function carte(dt, t) {
-  bulleVoiture();
+  bulles();
   traceStep(); const on = TR.st > 0 && !S.mamie && S.mode === 'play', q = (on ? tientStep(dt) : null) || oeufs.pres(), sig = [on, q && q.tx, q && q.nom, document.documentElement.lang].join(); if (sig !== carteS) { carteS = sig; $('tcarte').classList.toggle('hide', !on); $('act').classList.toggle('hide', !q); if (q) $('act').lastElementChild.textContent = L(q.tx, q.nom ? L(q.nom) : ''); }
   anneau(q); if (!on || (carteT -= dt) > 0 && dt) return; carteT = .033; if (!fondC) fondC = fondCarte(); const x = $('carteC').getContext('2d'); x.clearRect(0, 0, CW, CW); x.drawImage(fondC, 0, 0); x.lineCap = 'round'; x.lineJoin = 'round'; const m = S.cap ? null : pos, p = trace.p;
   if (m && p.length > 1) { x.beginPath(); p.forEach((q, i) => x[i ? 'lineTo' : 'moveTo'](cX(q[0]), cY(q[1]))); x.setLineDash([13, 12]); x.strokeStyle = '#f8ecca'; x.lineWidth = 9; x.stroke(); x.strokeStyle = '#4a3018'; x.lineWidth = 5.5; x.stroke(); x.setLineDash([]); }
@@ -2260,7 +2380,7 @@ function draw(dt, a) {
   trail(Co.slot, PATTE[S.kind], pos.x, pos.y - R, pos.z, S.yaw, S.mode === 'play' && !S.cap && !S.witch && !S.ball && !S.sco && !S.crepe && !S.fig && S.grounded && !S.lily && !S.swim && !S.doll && !S.rise); fadePaws(dt);
   { const v = S.mode === 'play' ? Math.round(S.sta * 200) / 2 : -1; if (v !== staV || S.tired !== staT) { staV = v; staT = S.tired; $('sta').classList.toggle('hide', v < 0); $('sta').classList.toggle('vide', S.tired); $('sta').lastElementChild.firstElementChild.style.width = v + '%'; $('sta').setAttribute('aria-valuenow', Math.round(Math.max(0, v))); } }
   $('aim').classList.toggle('wait', S.mamie ? !S.mm.arme || S.mm.tenu >= 0 : S.zombie ? !(S.ghost && S.canPut) : S.fat ? S.bouR > 0 : S.kind === 5 ? S.calR > 0 || inAir() : S.witch ? S.bmc > 0 || inAir() : S.reload > .3 || inAir());
-  drawTraine(maTraine, tp.set(pos.x, pos.y - R + BR * .8, pos.z), Math.hypot(pl.velocity.x, pl.velocity.z), !!S.ball, dt); drawVit(dt); sky.position.copy(cam.position); fond.position.copy(cam.position); eau.draw(dt, S.doll ? null : pos); drawLilies(); cabane.draw(dt); maison.draw(); jardin.draw(); ferme.draw(); decor.draw(); poules.draw(dt); taureau.draw(t, dt); oeufs.draw(dt, t); cages.draw(dt); jardin.voiture.draw(dt); if (S.mode === 'play' || S.mode === 'out') { const s = fmt(S.time); if ($('time').textContent !== s) $('time').textContent = s; } if (ren.soft) blobShadow(); cam.updateMatrixWorld(); markFoes(); bouches(dt); markMate(); ren.render(scene, cam);
+  drawTraine(maTraine, tp.set(pos.x, pos.y - R + BR * .8, pos.z), Math.hypot(pl.velocity.x, pl.velocity.z), !!S.ball, dt); drawVit(dt); sky.position.copy(cam.position); fond.position.copy(cam.position); eau.draw(dt, S.doll ? null : pos); drawLilies(); cabane.draw(dt); maison.draw(); jardin.draw(); ferme.draw(); decor.draw(); chevaux.draw(dt); poules.draw(dt); taureau.draw(t, dt); oeufs.draw(dt, t); cages.draw(dt); jardin.voiture.draw(dt); if (S.mode === 'play' || S.mode === 'out') { const s = fmt(S.time); if ($('time').textContent !== s) $('time').textContent = s; } if (ren.soft) blobShadow(); cam.updateMatrixWorld(); markFoes(); bouches(dt); markMate(); ren.render(scene, cam);
 }
 
 // ------------------------------------------------------------------ INTERFACE ET COMMANDES
@@ -2327,7 +2447,7 @@ window.ficheOk = creer => { if (!cle()) return; if (creer) window.nav('map'); el
 window.onNav = s => { if (s === 'multi') { leaveParty(); if (ended) openMenu(true); } else if (s === 'join' || s === 'create') { partyErr = ''; } if (S.mamie && s !== 'salon') chatPerso(); if (s === 'map' || s === 'salon') loadFilm(); partyText(); };
 let fin = matchMedia('(pointer:coarse)').matches ? 0 : 1.5, lent = [0, 0];   // sur ordinateur, l'image est calculée plus fine que l'écran, sauf si ça rame
 function size() { ren.setPixelRatio(Math.min(Math.max(devicePixelRatio, fin), innerWidth < 800 ? 1.75 : 2)); ren.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); buildHud(); moteur(); } addEventListener('resize', size); size();
-const game = window.game = {decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, GLOVE, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
+const game = window.game = {chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, GLOVE, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
 
 // ------------------------------------------------------------------ JEU ENTRE AMIS (2 à 4)
 // L'hôte (celui qui crée la partie) fait vivre les souris. Chacun envoie son état complet ; les moments uniques (explosion, coup…)
