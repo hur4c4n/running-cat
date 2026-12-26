@@ -8,7 +8,7 @@ const WALK = 4.6, RUN = 7.2, JUMP = 8.6, BOOST = 8.4, GRAVITY = -22, R = .34;   
 const COL = {top: 0x14808a, side: 0x17707c, line: '#1b949d', red: 0xe8261c, cream: 0xfff0dc, gold: 0xffb516, wood: 0xd98a4b};
 
 // ------------------------------------------------------------------ SCÈNE
-document.querySelectorAll('canvas:not(#vit):not(#carteC)').forEach(c => c.remove());
+document.querySelectorAll('canvas:not(#vit):not(#carteC):not(#bd)').forEach(c => c.remove());
 let ren, pourquoi = window.forceSoft ? window.firstErr || '' : ''; // WebGL si possible, sinon le moteur de secours (soft.js). pourquoi : ce qui a empêché la carte graphique
 if (!window.forceSoft && location.hash !== '#secours') for (const o of [{antialias: true, powerPreference: 'high-performance'}, {antialias: true}, {antialias: false}]) { const cv = document.createElement('canvas'); cv.addEventListener('webglcontextcreationerror', e => { pourquoi = e.statusMessage || pourquoi; }); try { ren = new T.WebGLRenderer({canvas: cv, ...o}); break; } catch (e) { pourquoi = pourquoi || String(e.message || e); } }
 if (!ren) ren = window.makeSoftRenderer(T);
@@ -279,16 +279,18 @@ vec2 h2(vec2 p) { vec3 q = fract(p.xyx * vec3(.1031, .1030, .0973)); q += dot(q,
 })();
 // Cabane de pêcheur, ponton et petit bateau. Repère local : z vers le lac, x vers la droite quand on regarde la porte, y = 0 au niveau du ponton.
 /** Maison de la mamie (maison.js, fait par make-maison.py) : décor, on ne peut pas y aller ; les fusées explosent dessus */
-const maison = (() => {
+const maison = (() => { const PORTE = [.97, 1.02, 3.62, -.3, .4];      // la double porte : demi-largeur, bas, haut, arrière, avant
   const D = window.MAISON, raw = T.inflateSync(Uint8Array.from(atob(D.bin), c => c.charCodeAt(0))).buffer, n = D.parts.reduce((a, q) => a + q[1], 0), XY = new Int16Array(raw, 0, n * 9), CI = new Uint8Array(raw, n * 18, n), g = new T.Group(); let o = 0;
   for (const [k, c] of D.parts) { const q = new T.BufferGeometry(), col = []; for (let i = o; i < o + c; i++) for (let v = 0; v < 3; v++) col.push(...D.pal[CI[i]]); q.setAttribute('position', new T.Float32BufferAttribute(Float32Array.from(XY.subarray(o * 9, (o + c) * 9), x => x / D.k), 3)); q.setAttribute('color', new T.Float32BufferAttribute(col, 3)); q.computeVertexNormals(); o += c;
     const m = new T.Mesh(q, k === 'lum' ? new T.MeshBasicMaterial({vertexColors: true}) : new T.MeshLambertMaterial({vertexColors: true})); if (k !== 'lum') shadow(m); m.name = 'maison_' + k; g.add(m); }
+  const mur = g.children[0], P = mur.geometry.attributes, dedans = [], dehors = []; for (let i = 0; i < P.position.count; i += 3) { let q = true; for (let k = i; k < i + 3; k++) q = q && Math.abs(P.position.getX(k)) < PORTE[0] && P.position.getY(k) > PORTE[1] && P.position.getY(k) < PORTE[2] && P.position.getZ(k) > PORTE[3] && P.position.getZ(k) < PORTE[4]; (q ? dedans : dehors).push(i, i + 1, i + 2); }
+  const part = l => { const q = new T.BufferGeometry(); for (const k of ['position', 'normal', 'color']) q.setAttribute(k, new T.Float32BufferAttribute(l.flatMap(i => [P[k].getX(i), P[k].getY(i), P[k].getZ(i)]), 3)); return q; }, portes = shadow(new T.Mesh(part(dedans), mur.material)); portes.name = 'maison_porte'; mur.geometry = part(dehors); g.add(portes);
   g.position.set(MAMIE.x, MAMIE.y, MAMIE.z); g.traverse(m => { m.updateMatrixWorld(); m.matrixAutoUpdate = false; }); scene.add(g);
   const b = new C.Body({mass: 0, material: base, collisionFilterGroup: G.STATIC, collisionFilterMask: -1}), box = (x, y, z, w, h, d) => b.addShape(new C.Box(new C.Vec3(w / 2, h / 2, d / 2)), new C.Vec3(x, y, z));
   box(0, 3.5, -3.5, 13, 7, 7.2); box(0, 7.2, -3.5, 11.6, 2.4, 3.4); box(0, 2.6, 1.3, 6, 5.2, 2.7); box(0, 6, 1, 4, 2, 4); box(0, .5, 4, 5, 1, 3); box(0, 10, -1.2, 2.2, 2.9, 2.4);
   for (const e of [-1, 1]) { box(e * 7.45, 3.6, -.55, 3.4, 7.4, 3.4); box(e * 7.45, 8, -.55, 2.4, 1.6, 2.4); box(e * 9, 2.2, -3.5, 3, 4.5, 5); box(e * 4.4, 2, .8, 4, 4.2, 1.8); }
   b.position.set(MAMIE.x, MAMIE.y, MAMIE.z); world.addBody(b);
-  return {g, draw() { if (ren.soft) g.visible = Math.hypot(cam.position.x - MAMIE.x, cam.position.z - MAMIE.z) < 78; }};      // moteur de secours : cachée par le brouillard, on ne la calcule pas
+  return {g, portes, draw() { if (ren.soft) g.visible = Math.hypot(cam.position.x - MAMIE.x, cam.position.z - MAMIE.z) < 78; }};      // moteur de secours : cachée par le brouillard, on ne la calcule pas
 })();
 const cabane = (() => {
   const K = {x: 54.2, z: 41.7, y: 1.2, yaw: Math.atan2(-.89, -.456)}, sn = Math.sin(K.yaw), cs = Math.cos(K.yaw), HP2 = Math.PI / 2, q0 = new T.Quaternion(), m4 = new T.Matrix4(), one = V(1, 1, 1), tmp = new T.MeshLambertMaterial();
@@ -373,7 +375,7 @@ const cabane = (() => {
 })();
 /** Jardin de la mamie : chemin de pierres, haies, lanternes, deux jardins ronds et un portail fermé dans la clôture. Tout suit le relief */
 const jardin = (() => {
-  let s = 4242; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, A = cabane.pile(), L = cabane.pile(), X0 = MAMIE.x, Z0 = -75.3, LONG = 28, solides = [], g0 = (x, z) => solOut(x, z);
+  const battants = []; let s = 4242; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647, A = cabane.pile(), L = cabane.pile(), X0 = MAMIE.x, Z0 = -75.3, LONG = 28, solides = [], g0 = (x, z) => solOut(x, z);
   const TOP = 0x86b823, SIDE = 0x4a8f1c, CONE = 0x3f8a2a, STONE = 0xc9aea8, BORD = 0xa89092, URNE = 0xeaddd2, BOIS = 0x7a4a30, FLEUR = [0xb06be8, 0x9c55dc, 0xc487f2], WHITE = 0xfff6e6, RED = 0xe8261c, tinte = new T.MeshBasicMaterial().color, ton = (h, v) => { tinte.set(h).multiplyScalar(1 + (rnd() - .5) * v * 2); return tinte.getHex(); };
   // ---- le tracé : s = mètres depuis l'escalier, u = écart sur le côté
   const cx = t => X0 + 2.1 * Math.sin(clamp((t - 3) / (LONG - 3), 0, 1) * 6.283) * Math.min(1, t / 8), large = t => 1.35 + .4 * clamp(t / LONG, 0, 1), pt = (t, u) => { const d = (cx(t + .05) - cx(t - .05)) / .1, l = Math.hypot(1, d); return [cx(t) + u / l, Z0 + t - u * d / l]; };
@@ -416,7 +418,7 @@ const jardin = (() => {
   // ---- le portail, fermé, au milieu de la clôture
   { const z = -HALF - .5, y = x => ground(x, z), W = 1.42, bar = (xa, xb, h) => A.box((xa + xb) / 2, (y(xa) + y(xb)) / 2 + h, z, Math.abs(xb - xa), .14, .07, 0xf0dcc0, 0, 0, Math.atan2(y(xb) - y(xa), xb - xa), 0), yo = y(X0);
     for (const [e, i] of [[-1, 12], [1, 14]]) { const xp = -HALF - .5 + (2 * HALF + 1) * i / 59, xg = X0 + e * W; for (const h of [.42, .78]) bar(Math.min(xp, xg), Math.max(xp, xg), h); A.box(xg, yo + .5, z, .26, 1.7, .26, WHITE, 0, 0, 0, .02); A.geo(new T.ConeGeometry(.24, .24, 4), RED, xg, yo + 1.47, z, 0, Math.PI / 4);
-      for (let j = 0; j < 5; j++) { const x = X0 + e * (.16 + j * .24), h = .82 + j * .07; A.box(x, yo + .12 + h / 2, z, .13, h, .05, WHITE, 0, 0, 0, .02); A.geo(new T.ConeGeometry(.092, .1, 4), WHITE, x, yo + .17 + h, z, 0, Math.PI / 4); } for (const h of [.36, .8]) A.box(X0 + e * .68, yo + h, z + .045, 1.22, .1, .05, 0xf0dcc0, 0, 0, 0, 0); L.geo(new T.SphereGeometry(.05, 6, 5), 0xf0b030, X0 + e * .13, yo + .62, z + .09, 0, 0, 0, 0); } }
+      { const A = cabane.pile(), rot = new T.Group(); for (let j = 0; j < 5; j++) { const x = X0 + e * (.16 + j * .24), h = .82 + j * .07; A.box(x, yo + .12 + h / 2, z, .13, h, .05, WHITE, 0, 0, 0, .02); A.geo(new T.ConeGeometry(.092, .1, 4), WHITE, x, yo + .17 + h, z, 0, Math.PI / 4); } for (const h of [.36, .8]) A.box(X0 + e * .68, yo + h, z + .045, 1.22, .1, .05, 0xf0dcc0, 0, 0, 0, 0); A.geo(new T.SphereGeometry(.05, 6, 5), 0xf0b030, X0 + e * .13, yo + .62, z + .09, 0, 0, 0, 0); const m = shadow(A.mesh()); m.position.set(-xg, 0, -z); m.name = 'portail'; rot.position.set(xg, 0, z); rot.add(m); rot.e = e; scene.add(rot); battants.push(rot); } } }
   // ---- la vieille voiture en panne, juste avant la sortie (voiture.js, fait par voiture/build_voiture.py) ; l'avant regarde le chemin, le capot est par terre
   const voiture = (() => {
     const K = 1.2, X = -66.6, Z = -47, RY = -.985, D = window.VOITURE, raw = T.inflateSync(Uint8Array.from(atob(D.bin), c => c.charCodeAt(0))).buffer, n = D.parts.reduce((a, q) => a + q[1], 0), XY = new Int16Array(raw, 0, n * 9), CI = new Uint8Array(raw, n * 18, n), g = new T.Group(); let o = 0;
@@ -446,7 +448,7 @@ const jardin = (() => {
   const m = shadow(A.mesh()), l = L.mesh(new T.MeshBasicMaterial({vertexColors: true})); m.name = 'jardin'; l.name = 'lanternes'; scene.add(m, l); for (const b of corps) world.addBody(b);
   const pris = (x, z, r) => x > -76 && x < X0 + 20 && z < -32 && solides.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] + r);
   for (let i = trees.length - 1; i >= 0; i--) { const t = trees[i], x = t.c[0], z = t.c[2]; if (pris(x, z, 1) || (z < Z0 + LONG && Math.abs(x - cx(z - Z0)) < 2.8) || surSuite(x, z, 3)) { scene.remove(t.m); if (t.on) world.removeBody(t.b); trees.splice(i, 1); } }
-  return {m, corps, pris, pt, cx, Z0, LONG, /** épaisseur des dalles sous les pieds */ dalle: (x, z) => z < Z0 + LONG && Math.abs(x - cx(z - Z0)) < 2 || surSuite(x, z, 1.75) || (x < -76 && ROUTE.ecart(x, z) < ROUTE.l) ? .03 : 0, suite, voiture,
+  return {m, corps, pris, pt, cx, Z0, LONG, battants, /** Ouvre (angle) ou ferme (0) le portail : pour la cinématique */ portail(a) { for (const b of battants) b.rotation.y = b.e * a; }, /** épaisseur des dalles sous les pieds */ dalle: (x, z) => z < Z0 + LONG && Math.abs(x - cx(z - Z0)) < 2 || surSuite(x, z, 1.75) || (x < -76 && ROUTE.ecart(x, z) < ROUTE.l) ? .03 : 0, suite, voiture,
     draw() { if (ren.soft) voiture.g.visible = m.visible = l.visible = Math.hypot(cam.position.x - clamp(cam.position.x, -80, X0), cam.position.z - clamp(cam.position.z, -61, -30)) < 60; }};
 })();
 // ------------------------------------------------------------------ LA FERME, au sud, contre la clôture
@@ -2385,7 +2387,7 @@ function boom(at) { if (at.y < 1.2) eau.splash(at.x, at.z, 1.6); ember(at, V(), 
 const conf = []; { const g = new T.PlaneGeometry(.16, .1); for (let i = 0; i < 90; i++) { const m = new T.Mesh(g, new T.MeshBasicMaterial({color: [COL.red, COL.gold, 0x35c9d6, 0xffffff][i % 4], side: T.DoubleSide})); m.visible = false; m.v = V(); scene.add(m); conf.push(m); } }
 let last = 0, acc = 0, ready = false, bob = 0, wasUnder = false, stroke = 0, pas = 0;
 function render(now) {
-  requestAnimationFrame(render); if (!ready || Co.film) return; if (fin && !ren.soft && ++lent[0] > 40) { lent[1] += Math.min(250, now - last); if (lent[0] === 120) { if (lent[1] / 80 > 21) { fin = 0; size(); } lent = [0, 0]; } } const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; keys(dt); if (!game.paused || Co.play) { acc += dt; while (acc >= H) { step(); acc -= H; } } draw(game.paused && !Co.play ? 0 : dt, acc / H);
+  requestAnimationFrame(render); if (ready && Co.film) return image(now); if (!ready) return; if (fin && !ren.soft && ++lent[0] > 40) { lent[1] += Math.min(250, now - last); if (lent[0] === 120) { if (lent[1] / 80 > 21) { fin = 0; size(); } lent = [0, 0]; } } const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; keys(dt); if (!game.paused || Co.play) { acc += dt; while (acc >= H) { step(); acc -= H; } } draw(game.paused && !Co.play ? 0 : dt, acc / H);
 }
 /** En première personne : ce que le chat voit de lui-même en baissant la tête (l'ombre reste entière) */
 const COCK = [.4, .06], ghost = new T.MeshBasicMaterial({colorWrite: false, depthWrite: false}), EYES = [.36, -.2]; let headless = false, off = [];    // EYES : les yeux avancent et descendent un peu quand il se regarde
@@ -2520,7 +2522,102 @@ window.ficheOk = creer => { if (!cle()) return; if (creer) window.nav('map'); el
 window.onNav = s => { if (s === 'multi') { leaveParty(); if (ended) openMenu(true); } else if (s === 'join' || s === 'create') { partyErr = ''; } if (S.mamie && s !== 'salon') chatPerso(); if (s === 'map' || s === 'salon') loadFilm(); partyText(); };
 let fin = matchMedia('(pointer:coarse)').matches ? 0 : 1.5, lent = [0, 0];   // sur ordinateur, l'image est calculée plus fine que l'écran, sauf si ça rame
 function size() { ren.setPixelRatio(Math.min(Math.max(devicePixelRatio, fin), innerWidth < 800 ? 1.75 : 2)); ren.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); buildHud(); moteur(); } addEventListener('resize', size); size();
-const game = window.game = {pommier, bulles, chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, GLOVE, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
+// ------------------------------------------------------------------ LA CINÉMATIQUE, jouée en direct par le moteur du jeu (cine.js : modèles, gestes et caméras, sortis de Blender par cinematique/direct.py ; aucune image)
+// Dedans : le salon de la mamie, une scène à part. Dehors : la vraie carte, devant la vraie maison. Le son (intro.mp4, sans image) sert d'horloge.
+const cine = (() => {
+  const IPS = 24, D2 = {side: T.DoubleSide}, C2 = new T.PerspectiveCamera(40, 1, .05, 400), bd = $('bd'), cx = bd.getContext('2d'); let lieux = null, promesse = null, salle = null, soleil = null, cache = null;
+  const PLAN = [], octets = z => T.inflateSync(Uint8Array.from(atob(z), c => c.charCodeAt(0)));
+  function lis(z, monde) {
+    const u8 = octets(z), n = new DataView(u8.buffer, u8.byteOffset).getUint32(0, true), H = JSON.parse(new TextDecoder().decode(u8.subarray(4, 4 + n))), B = u8.slice(4 + n).buffer, g = new T.Group(); g.matrixAutoUpdate = false;
+    const mats = {mat: new T.MeshLambertMaterial({vertexColors: true, ...D2}), lum: new T.MeshBasicMaterial({vertexColors: true, ...D2}), verre: new T.MeshLambertMaterial({vertexColors: true, transparent: true, opacity: .24, depthWrite: false}), yeux: new T.MeshBasicMaterial({vertexColors: true, ...D2})};
+    const pieces = H.m.map(m => {
+      const q = new T.BufferGeometry(), nv = m.nv, P = new Int16Array(B, m.p, nv * 3), N = new Int8Array(B, m.N, nv * 3), CI = new Uint8Array(B, m.c, nv), I = new Int32Array(B, m.i, m.ni), p = new Float32Array(nv * 3), o = new Float32Array(nv * 3), c = new Float32Array(nv * 3), ix = nv > 65535 ? new Uint32Array(m.ni) : new Uint16Array(m.ni);
+      for (let k = 0; k < 3; k++) for (let i = 0, a = 0; i < nv; i++) { a = (a + P[k * nv + i]) << 16 >> 16; p[i * 3 + k] = a * m.q; o[i * 3 + k] = N[k * nv + i] / 120; c[i * 3 + k] = H.pal[CI[i]][k]; }
+      for (let i = 0, a = 0; i < m.ni; i++) ix[i] = a += I[i];
+      const F = (a, k) => { const b = new T.Float32BufferAttribute(a.length ? a : [0], k); return b; }; q.setAttribute('position', F(p, 3)); q.setAttribute('normal', F(o, 3)); q.setAttribute('color', F(c, 3)); q.setIndex(ix.BYTES_PER_ELEMENT === 4 ? Object.assign(new T.Uint16BufferAttribute([0], 1), {array: ix, count: ix.length}) : new T.Uint16BufferAttribute(ix, 1));
+      if (m.u !== undefined) { const U = new Int16Array(B, m.u, nv * 2), uv = new Float32Array(nv * 2); for (let i = 0; i < nv; i++) { uv[i * 2] = U[i * 2] / 16000; uv[i * 2 + 1] = 1 - U[i * 2 + 1] / 16000; } q.setAttribute('uv', F(uv, 2)); }
+      const rob = m.k.startsWith('tex:') && RM.get(m.k.slice(4)), mt = rob || (m.k === 'zzz' ? new T.MeshBasicMaterial({color: 0xffffff, transparent: true, depthWrite: false, fog: false, ...D2}) : mats[m.k] || mats.mat), e = new T.Mesh(q, mt); e.name = 'cine_' + m.n; e.matrixAutoUpdate = false; e.visible = false; e.frustumCulled = false;
+      e.castShadow = (m.k === 'mat' || !!rob) && !/^(Room|Wall|Ceil|Beam|Floor)/.test(m.n); e.receiveShadow = m.k === 'mat' || !!rob; g.add(e);
+      const t = H.shots.map((s, si) => { const a = m.t[si]; if (!a) return null; const S = s[2] + 1, vis = a[0] === 1 ? null : new Uint8Array(B, a[0] - 2, S); if (!a[1]) return {vis, fixe: a.slice(2)}; const L = S * 12, b = new Uint8Array(B, a[1] - 1, L * 2), v = new Float32Array(L); for (let k = 0; k < 12; k++) for (let i = 0, y = 0; i < S; i++) { const j = k * S + i; y = (y + (b[j] | b[L + j] << 8)) << 16 >> 16; v[i * 12 + k] = y * a[2 + k]; } return {vis, v}; });
+      return {e, t, w: m.w, k: m.k};
+    });
+    if (monde !== scene) mats.lum.color.setScalar(1.35); monde.add(g); return {H, g, pieces, mats, monde};
+  }
+  // ---- dehors : le film a été réglé sur un chemin droit et plat. Ici chacun est décalé pour rester sur le vrai chemin et le vrai relief. (x, y) : place dans le film, y négatif en s'éloignant de la maison
+  const suis = (x, y) => { const t = -y - 5.7, X = MAMIE.x + x, d = jardin.cx(t) - MAMIE.x, a = T.MathUtils.smoothstep(t, -.8, .5); return {d, h: a && (solOut(X + d, jardin.Z0 + t) + .045 - MAMIE.y - .08) * a}; };
+  /** Décalage de la caméra, le même pendant tout le plan : celui des chats à leur place */
+  const cadre = (L, si) => { const s = L.H.shots[si]; if (s.cadre) return s.cadre; if (s[0] === 'porte') return s.cadre = {d: 0, h: 0}; const a = L.H.root[s[0] === 'jardin' ? s[1] + s[2] : s[1]], o = {d: 0, h: 0}; for (let w = 0; w < 5; w++) { const q = suis(a[w * 2], a[w * 2 + 1]); o.d += q.d / 5; o.h += q.h / 5; } return s.cadre = o; };
+  const pose = (r, X, Y, Z, o) => o.set(MAMIE.x + X + r.d, MAMIE.y + Y + r.h, MAMIE.z + Z);
+  const M = new Float32Array(12), Q = V(), Q2 = V();
+  function anime(L, si, f) {
+    const s = L.H.shots[si], i = Math.min(s[2], Math.floor(f)), u = Math.min(1, f - i), j = Math.min(s[2], i + 1), k = s[1] + i, k2 = s[1] + j, dehors = L.monde === scene, lien = dehors && L.H.root[k].length ? L.H.who.map((_, w) => { const a = L.H.root[k], b = L.H.root[k2]; return suis(a[w * 2] + (b[w * 2] - a[w * 2]) * u, a[w * 2 + 1] + (b[w * 2 + 1] - a[w * 2 + 1]) * u); }) : null;
+    for (const p of L.pieces) {
+      const t = p.t[si]; let a = 0; if (t) { a = t.vis ? t.vis[i] : 255; if (p.k === 'zzz' && t.vis) a += (t.vis[j] - a) * u; } if (!(p.e.visible = a > 2)) continue; if (p.k === 'zzz') p.e.material.opacity = a / 255;
+      let m = t.fixe; if (!m) { const v = t.v, A = i * 12, B = (t.vis && !t.vis[j] ? i : j) * 12; for (let q = 0; q < 12; q++) M[q] = v[A + q] + (v[B + q] - v[A + q]) * u; m = M; }
+      const e = p.e.matrix.elements; for (let c = 0; c < 4; c++) { e[c * 4] = m[c]; e[c * 4 + 1] = m[8 + c]; e[c * 4 + 2] = -m[4 + c]; e[c * 4 + 3] = c === 3 ? 1 : 0; }
+      if (dehors) { const r = lien && p.w >= 0 ? lien[p.w] : null; e[12] += MAMIE.x + (r ? r.d : 0); e[13] += MAMIE.y + (r ? r.h : 0); e[14] += MAMIE.z; }
+      p.e.matrixWorldNeedsUpdate = true;
+    }
+    const a = L.H.cam[k], b = L.H.cam[k2], c = q => a[q] + (b[q] - a[q]) * u, P = C2.position, larg = innerWidth / innerHeight, loin = dehors && (s[0] === 'p_noir' || s[0] === 'p_robot' || s[0] === 'yeux'), dm = 18 / c(6) * (loin ? 1.1 : 1);      // loin : la mamie, plus haut sur la pente, doit rester dans l'image
+    if (dehors) { const r = cadre(L, si); pose(r, c(0), c(2), -c(1), P); pose(r, c(3), c(5) + (loin ? s[0] === 'yeux' ? .2 : .13 : 0), -c(4), Q); } else { P.set(c(0), c(2), -c(1)); Q.set(c(3), c(5), -c(4)); }
+    C2.aspect = larg; C2.fov = 2 * Math.atan(larg > 16 / 9 ? dm * 9 / 16 : dm / larg) * 180 / Math.PI; C2.lookAt(Q); C2.updateProjectionMatrix(); C2.updateMatrixWorld();
+    // bouches et têtes à l'écran, pour les bulles
+    const o = {}; L.H.who.forEach((n, w) => { const x = L.H.pts[k], y = L.H.pts[k2], v = q => x[w * 6 + q] + (y[w * 6 + q] - x[w * 6 + q]) * u, r = lien && lien[w], at = (q, o) => (r ? pose(r, v(q), v(q + 2), -v(q + 1), o) : o.set(v(q), v(q + 2), -v(q + 1))).project(C2); at(0, Q); at(3, Q2); o[n] = [Q.x * .5 + .5, .5 - Q.y * .5, Q2.x * .5 + .5, .5 - Q2.y * .5]; }); return o;
+  }
+  // ---- les bulles et les effets, dessinés par-dessus, dans une image de 1280 × 720
+  const ENCRE = '#180e1e', BLEU = '#225ce8', ROUGE = '#d61622', JAUNE = '#ffd428', TAU = Math.PI * 2, retour = u => u <= 0 ? 0 : u >= 1 ? 1 : 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2;
+  const TXT = {d_noir: ['noir', 'Bon... Elle dort.\nC\u2019est maintenant\nou jamais !', 'Alright...\nShe\u2019s asleep. It\u2019s\nnow or never!', .27, .17, 38, 'o', ENCRE, .1], d_robot: ['robot', 'Analyse terminée.\nProbabilité de\nréussite : *87 %.*', 'Analysis complete.\nProbability of\nsuccess: *87%.*', .50, .17, 38, 'o', ENCRE, .1], d_zombie: ['zombie', 'Alors...\non attend quoi ?', 'So... what are\nwe waiting for?', .50, .15, 42, 'o', ENCRE, .1], d_gros: ['gros', 'Chut ! Vous allez\nla réveiller !', 'Shhh! You\u2019re going\nto wake her up!', .36, .15, 42, 'o', ENCRE, .1],
+    d_bebe: ['bebe', 'On va dehors ?!\nOn va dehors ?!', 'Are we going outside?!\nAre we going outside?!', .60, .17, 44, 'o', ENCRE, .1], d_pret: ['noir', 'Bon, tout le monde\nest prêt ?', 'Alright, is\neveryone ready?', .27, .16, 40, 'o', ENCRE, .1], trois: ['noir', '3...', '3...', .80, .22, 92, 'o', ENCRE, .05], deux: ['robot', '2...', '2...', .20, .22, 92, 'o', ENCRE, .05], un: ['tous', '1 !!!', '1!!!', .5, .20, 120, 'x', ROUGE, .1],
+    l_bebe: ['bebe', 'OUAIIIIIS ! ON EST\nLIBRES !!!', 'YEEEESSS!\nWE\u2019RE FREE!!!', .50, .16, 50, 'x', ENCRE, .1], l_zombie: ['zombie', 'Enfin...\nla liberté !', 'Finally...\nfreedom!', .50, .14, 44, 'o', ENCRE, .1], l_gros: ['gros', 'HAHAHA ! Elle ne nous\nrattrapera jamais !', 'HAHAHA! She\u2019ll\nnever catch us!', .40, .14, 42, 'o', ENCRE, .1],
+    cri: ['mamie', 'VENEZ ICI,\nSATANÉS\nCHATS !!!', 'GET BACK HERE,\nYOU MISERABLE\nCATS!!!', .80, .26, 56, 'x', ROUGE, .1], p_noir: ['noir', 'OH NON !\nELLE EST DEHORS !', 'OH NO!\nSHE\u2019S OUTSIDE!', .40, .15, 50, 'x', ENCRE, .1], p_robot: ['robot', 'ALERTE ! ALERTE !\nProbabilité de\nsurvie : *3 % !*', 'ALERT! ALERT!\nProbability of\nsurvival: *3%!*', .50, .18, 42, 'x', ENCRE, .1], courez: ['noir', 'VITE, COUREZ !!!', 'RUN!!!', .36, .15, 66, 'x', ROUGE, .05]};
+  const police = (n, s) => { cx.font = s + 'px ' + (n === 'x' ? 'CineBD, Impact' : 'CineRonde, "Arial Black"') + ', sans-serif'; }, trait = p => { cx.beginPath(); p.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.closePath(); };
+  const etoile = (x, y, a, b, n, creux, tour = 0) => Array.from({length: 2 * n}, (_, i) => { const t = tour + Math.PI * i / n, k = i % 2 ? creux : 1 + .1 * Math.sin(i * 2.3); return [x + Math.cos(t) * a * k, y + Math.sin(t) * b * k]; });
+  function bulle(b, A, t) {
+    const k = retour((t - b[8]) / .26); if (k <= .02) return; const L = b[document.documentElement.lang === 'en' ? 2 : 1].split('\n'), n = b[6], taille = b[5], lh = taille * (n === 'x' ? 1.16 : 1.02); police(n, taille); const tw = Math.max(...L.map(l => cx.measureText(l.replace(/\*/g, '')).width)), th = lh * L.length, a = n === 'o' ? tw / 2 * 1.13 + 26 : tw / 2 * 1.42 + 24, h = n === 'o' ? th / 2 * 1.22 + 20 : th / 2 * 1.62 + 24;
+    let x = clamp(b[3] * 1280, a + 14, 1280 - a - 14); const y = Math.max(h * (n === 'x' ? 1.08 : 1) + 10, b[4] * 720); if (n === 'x') x += 2.2 * Math.sin(t * 47);
+    const forme = n === 'o' ? Array.from({length: 60}, (_, i) => { const q = TAU * i / 60, c = Math.cos(q), s = Math.sin(q); return [x + a * Math.sign(c) * Math.abs(c) ** .72, y + h * Math.sign(s) * Math.abs(s) ** .72]; }) : etoile(x, y, a, h, taille < 100 ? 15 : 13, .8, .1); let pointe = null; const q = A[b[0]];
+    if (q) { const m = b[0] === 'mamie', hy = q[3], vx = (m ? q[2] : q[0]) - x, vy = q[1] - y, l = Math.hypot(vx, vy) || 1, ex = 1 / Math.hypot(vx / l / a, vy / l / h), w = n === 'o' ? 24 : 30, nx = -vy / l, ny = vx / l; let e = Math.min(l - 30, Math.max(ex + 34, Math.min(l * .74, ex + 105))); if (!m && vy > 1) e = (Math.min(y + vy / l * e, Math.max(hy + 8, y + h + 26)) - y) / (vy / l); const X = x + vx / l * ex * .72, Y = y + vy / l * ex * .72; pointe = [[X + nx * w, Y + ny * w], [x + vx / l * e, y + vy / l * e], [X - nx * w, Y - ny * w]]; }
+    cx.save(); cx.translate(x, y); cx.scale(k, k); cx.translate(-x, -y); cx.lineJoin = 'round'; const F = pointe ? [forme, pointe] : [forme]; cx.strokeStyle = ENCRE; cx.lineWidth = 7; for (const f of F) { trait(f); cx.stroke(); } cx.fillStyle = '#fff'; for (const f of F) { trait(f); cx.fill(); }
+    cx.textBaseline = 'middle'; cx.textAlign = 'left'; L.forEach((l, i) => { let X = x - cx.measureText(l.replace(/\*/g, '')).width / 2; l.split('*').forEach((p, j) => { cx.fillStyle = j % 2 ? n === 'o' ? BLEU : ROUGE : b[7]; cx.fillText(p, X, y - th / 2 + lh * (i + .5)); X += cx.measureText(p).width; }); }); cx.restore();
+  }
+  function boum(x, y, r, mot, k, tour, taille) { if (k <= 0) return; r *= k; for (const [q, c] of [[1.07, ENCRE], [1, '#ff7a1a'], [.8, JAUNE], [.58, '#fffad6']]) { trait(etoile(x, y, r * 1.55 * q, r * q, 14, .7, tour)); cx.fillStyle = c; cx.fill(); } police('x', taille * k); cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.lineJoin = 'round'; cx.lineWidth = 14 * k; cx.strokeStyle = ENCRE; cx.strokeText(mot, x, y); cx.lineWidth = 6 * k; cx.strokeStyle = '#fff'; cx.strokeText(mot, x, y); cx.fillStyle = ROUGE; cx.fillText(mot, x, y); }
+  function joie(q, t) { if (!q) return; const r = Math.max(40, Math.abs(q[1] - q[3]) * 1.25), p = 1 + .1 * Math.sin(t * 16); cx.lineJoin = 'round'; for (const s of [-1, 1]) for (const a of [20, 38, 56]) { const c = Math.cos(a * Math.PI / 180), n = Math.sin(a * Math.PI / 180), x = q[2] + s * c * r * 1.12 * p, y = (q[1] + q[3]) / 2 - n * r * p, l = r * .36, X = s * c, Y = -n, w = 6; trait([[x - Y * w * .35, y + X * w * .35], [x + X * l - Y * w, y + Y * l + X * w], [x + X * l + Y * w, y + Y * l - X * w], [x + Y * w * .35, y - X * w * .35]]); cx.fillStyle = JAUNE; cx.fill(); cx.lineWidth = 2; cx.strokeStyle = ENCRE; cx.stroke(); } }
+  function dessus(n, t, A, T0) {
+    const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio || 1, 2), W = Math.round(w * r), H = Math.round(h * r); if (bd.width !== W || bd.height !== H) { bd.width = W; bd.height = H; } cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, W, H); const s = Math.min(w / 1280, h / 720), ox = (w - 1280 * s) / 2, oy = (h - 720 * s) / 2, en = document.documentElement.lang === 'en'; cx.setTransform(s * r, 0, 0, s * r, ox * r, oy * r);
+    const P = {}; for (const k in A) P[k] = [(A[k][0] * w - ox) / s, (A[k][1] * h - oy) / s, (A[k][2] * w - ox) / s, (A[k][3] * h - oy) / s];
+    if (n[0] === 'l' && n[1] === '_' || n === 'jardin' && t > 1.2) for (const k of TXT[n] ? [TXT[n][0]] : ['noir', 'bebe', 'gros']) joie(P[k], t);
+    if (n === 'un') { const g0 = Math.floor(t * 12); cx.fillStyle = '#ffecaa'; const rx = w / s, ry = h / s; for (let g = 0; g < 44; g++) { const a = g * TAU / 44 + .05 * ((g * 7 + g0 * 3) % 5), q = .4 + .05 * ((g * 5 + g0) % 4), z = 2; trait([[640 + rx * z * Math.cos(a - .022), 396 + ry * z * Math.sin(a - .022)], [640 + rx * z * Math.cos(a + .022), 396 + ry * z * Math.sin(a + .022)], [640 + rx * q * Math.cos(a), 396 + ry * q * Math.sin(a)]]); cx.fill(); } }
+    if (TXT[n]) bulle(TXT[n], P, t);
+    if (n === 'boum' && t > .84 && t < 1.75) boum(640, 216, 165, en ? 'BOOM!' : 'BOUM !', retour((t - .84) / .2) * (t < 1.55 ? 1 : Math.max(0, 1 - (t - 1.55) / .2)), .1 * Math.sin(t * 30), 150);
+    if (n === 'porte' && t > .25 && t < 1) boum(947, 202, 120, en ? 'BAM!' : 'BAM !', retour((t - .25) / .2) * (t < .8 ? 1 : Math.max(0, 1 - (t - .8) / .2)), .1 * Math.sin(t * 30), 100);
+    const voile = (c, k) => { if (k > 0) { cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = 'rgba(' + c + ',' + Math.min(1, k) + ')'; cx.fillRect(0, 0, W, H); } }; if (n === 'boum') voile('255,246,220', (t - 2) / .33); if (n === 'jardin') voile('255,246,220', 1 - t / .33); if (n === 'fuite') voile('0,0,0', (t - 2.17) / .25); voile('0,0,0', 1 - T0 / .35);
+  }
+  // ---- préparation : une seule fois
+  function monte() {
+    const D = window.CINE; salle = new T.Scene(); salle.fog = new T.Fog(0x5a2f6a, 60, 200); salle.add(new T.HemisphereLight(0xffffff, 0xc89ab4, 2.95)); soleil = new T.DirectionalLight(0xfff0d8, 2.7); soleil.castShadow = true; soleil.shadow.mapSize.set(2048, 2048); Object.assign(soleil.shadow.camera, {left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30}); soleil.shadow.normalBias = .03; soleil.shadow.bias = -.0004; soleil.position.set(-4, 9, 8.5); soleil.target.position.set(0, .8, -.5); salle.add(soleil, soleil.target);
+    const a = lis(D.in, salle), b = lis(D.out, scene); lieux = {a, b}; const S = [...a.H.shots.map((s, i) => [s[0], s[3], a, i]), ...b.H.shots.map((s, i) => [s[0], s[3], b, i])]; let t = 0; for (const s of S) { PLAN.push({n: s[0], t0: t, d: s[1], L: s[2], i: s[3]}); t += s[1]; } b.g.visible = false; o.duree = t;
+    if (window.FontFace) Promise.all([['CineRonde', D.f1], ['CineBD', D.f2]].map(([n, d]) => new FontFace(n, Uint8Array.from(atob(d), c => c.charCodeAt(0)).buffer).load().then(f => document.fonts.add(f)))).catch(() => { });
+    window.CINE = null; if (!ren.soft && ren.compile) { ren.compile(salle, C2); b.g.visible = true; ren.compile(scene, C2); b.g.visible = false; }
+  }
+  /** Dehors : on range ce qui n'est pas dans le film (les personnages, leurs traces), et on ouvre le portail */
+  function range(oui) {
+    if (oui === !!cache) return; lieux.b.g.visible = oui;
+    if (oui) { cache = []; for (const m of [cat, blob, rkMesh, vk, scoot.g, ...enemies.map(f => f.g), ...Co.mates.flatMap(m => m.cat ? [m.cat.g, m.cat.bl, m.cat.rk] : [])]) if (m && m.visible) { m.visible = false; cache.push(m); } jardin.portail(1.75); } else { for (const m of cache) m.visible = true; cache = null; jardin.portail(0); maison.portes.visible = true; }
+  }
+  const o = {duree: 62.25, get pret() { return !!lieux; },
+    charge() { return promesse || (promesse = new Promise((ok, non) => { const f = () => { try { monte(); ok(); } catch (e) { console.error(e); promesse = null; non(e); } }; if (window.CINE) return setTimeout(f, 0); const s = document.createElement('script'); s.src = 'cine.js'; s.onload = f; s.onerror = () => { promesse = null; s.remove(); non(new Error('cine.js')); }; document.head.append(s); })); },
+    /** Dessine l'instant t du film */
+    draw(t) {
+      if (!lieux) return; t = clamp(t, 0, o.duree - .001); let p = PLAN[0]; for (const q of PLAN) if (t >= q.t0) p = q; const u = t - p.t0, dehors = p.L === lieux.b, A = anime(p.L, p.i, u * IPS); o.plan = p.n; range(dehors);
+      { const y = p.L.pieces.find(q => q.k === 'yeux'), c = y && y.e.geometry.attributes.color.array; if (p.n === 'p_robot' && Math.floor(u * 6) % 2 === 0) p.L.mats.yeux.color.setRGB(1 / Math.max(c[0], .01), .03 / Math.max(c[1], .01), .04 / Math.max(c[2], .01)); else p.L.mats.yeux.color.setRGB(1, 1, 1); }
+      if (dehors) { maison.portes.visible = false; const P = C2.position; Q.set(0, 0, -7).applyMatrix4(C2.matrixWorld); sun.target.position.set(Math.round(Q.x), Math.round(MAMIE.y), Math.round(Q.z)); sun.position.copy(sun.target.position).add(V(-18, 34, -14)); sky.position.copy(P); fond.position.copy(P); if (ren.soft) { cam.position.copy(P); for (const d of [maison, jardin, ferme, decor, cabane]) d.draw(0); } }
+      ren.render(dehors ? scene : salle, C2); dessus(p.n, u, A, t);
+    },
+    fin() { if (lieux) range(false); cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, bd.width, bd.height); }, get L() { return lieux; }, C2, get salle() { return salle; }};
+  return o;
+})();
+
+const game = window.game = {cine, pommier, bulles, chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, GLOVE, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
 
 // ------------------------------------------------------------------ JEU ENTRE AMIS (2 à 4)
 // L'hôte (celui qui crée la partie) fait vivre les souris. Chacun envoie son état complet ; les moments uniques (explosion, coup…)
@@ -2716,34 +2813,41 @@ $('rdy').onclick = () => { if (Co.tour) return; if (Co.mamie < 0) { lance(); ret
 
 // ------------------------------------------------------------------ CINÉMATIQUE D'INTRODUCTION
 // Solo : « Passer » suffit. Entre amis : il faut 70 % des joueurs, arrondi en dessous (1/2, 2/3, 2/4, 3/5, 4/6) ; l'hôte compte les votes et donne le départ à tous.
-const vid = $('vid'); let filmSrc = 0, filmBad = false, filmL = '';    // filmSrc : 0 rien, 1 fichier, 2 copie en mémoire ; filmL : langue de la vidéo chargée
-const filmFile = () => filmL === 'en' ? 'intro_en.mp4' : 'intro.mp4';
+const vid = $('vid'); let filmSrc = 0, filmBad = false, sansSon = false, h0 = 0, hT = -1, hV = 0;    // vid : le son du film, sans image, qui sert d'horloge ; sansSon : son illisible, on joue le film sans lui ; hT, hV : heure lissée du film
 const toBlob = b => { filmSrc = 2; vid.src = URL.createObjectURL(b); if (Co.film) playFilm(); };
-/** Commence à charger la vidéo dès le choix de la map, pour qu'elle parte sans attendre */
+/** Commence à charger la scène et le son dès le choix de la map, pour que le film parte sans attendre */
 function loadFilm() {
-  const lang = document.documentElement.lang; if (filmSrc && filmL === lang) return; filmL = lang; filmBad = false; const d = lang === 'en' ? window.INTRO_EN : window.INTRO;
-  if (d) toBlob(new Blob([Uint8Array.from(atob(d), c => c.charCodeAt(0))], {type: 'video/mp4'})); else { filmSrc = 1; vid.src = filmFile(); }
+  if (!cine.pret) { filmBad = false; cine.charge().then(() => { if (Co.film) playFilm(); }, noFilm); } if (filmSrc) return; const d = window.INTRO;
+  if (d) toBlob(new Blob([Uint8Array.from(atob(d), c => c.charCodeAt(0))], {type: 'video/mp4'})); else { filmSrc = 1; fetch('intro.mp4').then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(toBlob).catch(direct); }
 }
-vid.addEventListener('error', () => { if (filmSrc === 1) { filmSrc = 2; const l = filmL; fetch(filmFile()).then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => { if (l === filmL) toBlob(b); }).catch(() => { if (l === filmL) noFilm(); }); } else noFilm(); });
-function noFilm() { filmBad = true; if (Co.film && !Co.film.duo) endFilm(); else filmText(); }    // vidéo illisible : seul, on joue tout de suite ; à plusieurs, on attend les autres
-function playFilm() { vid.muted = mute; fonduFilm = 1; volumes(); const p = vid.play(); if (p) p.catch(e => { if (Co.film && e.name === 'NotAllowedError') { if (!vid.muted) { vid.muted = true; vid.play().catch(() => { if (Co.film) { Co.film.tap = true; filmText(); } }); return; } Co.film.tap = true; filmText(); } }); }
+const muet = () => { sansSon = true; if (Co.film) playFilm(); };
+const direct = () => { filmSrc = 3; vid.src = 'intro.mp4'; if (Co.film) playFilm(); };      // d'abord le fichier entier, qu'on peut remettre au début ; sinon l'adresse ; sinon le film sans son
+vid.addEventListener('error', () => { if (filmSrc === 2 && !window.INTRO) direct(); else muet(); });
+function noFilm() { filmBad = true; if (Co.film && !Co.film.duo) endFilm(); else filmText(); }    // scène illisible : seul, on joue tout de suite ; à plusieurs, on attend les autres
+function playFilm() { if (!cine.pret || Co.film.on) return; if (sansSon) { Co.film.on = true; Co.film.tap = false; h0 = performance.now(); return filmText(); } vid.muted = mute; fonduFilm = 1; volumes(); if (filmSrc < 2) return; const p = vid.play(); if (p) p.catch(e => { if (Co.film && e.name === 'NotAllowedError') { if (!vid.muted) { vid.muted = true; vid.play().catch(() => { if (Co.film) { Co.film.tap = true; filmText(); } }); return; } Co.film.tap = true; filmText(); } }); }
+/** Une image du film. L'heure vient du son ; entre deux de ses valeurs, on avance avec l'horloge pour que ce soit fluide */
+function image(now) {
+  const f = Co.film; if (!f.on) return; const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; let t = sansSon ? (performance.now() - h0) / 1000 : vid.currentTime; if (!sansSon) { if (vid.paused && !vid.ended) hV = t; else { hV += dt; if (Math.abs(hV - t) > .12) hV = t; else hV += (t - hV) * .05; } t = hV; }
+  if (sansSon && t >= cine.duree) finFilm(); cine.draw(t); if (!f.fin) $('film').classList.add('joue');
+}
 const need = n => Math.max(1, Math.floor(n * .7 + 1e-6));
 function votes() { const l = Co.mates.filter(m => m.in); return [l.filter(m => m.skip).length + (Co.skip ? 1 : 0), need(l.length + 1)]; }
 function filmText() { const f = Co.film; if (!f) return; if (Co.host) Co.fv = votes(); const v = Co.fv; $('skip').textContent = L('skip') + (f.duo && v ? ' ' + v[0] + '/' + v[1] : ''); $('skip').disabled = !!f.fin || f.duo && Co.skip; $('filmt').textContent = filmBad ? L('filmBad') : f.tap ? L('filmTap') : f.over ? L('filmOver') : f.on ? '' : L('soon'); }
 function intro(then, duo = false) {
   loadFilm(); if (filmBad && !duo) return then(); Co.film = {suite: then, duo, t: performance.now(), on: false}; Co.skip = false; Co.fv = duo ? [0, need(Co.mates.filter(m => m.in).length + 1)] : null;
-  $('menu').classList.add('hide'); for (const i of UI) $(i).classList.add('hide'); clearTimeout(filmT); $('film').className = ''; filmText(); $('skip').focus({preventScroll: true}); try { vid.currentTime = 0; } catch (e) { } if (!filmBad) playFilm();
+  $('menu').classList.add('hide'); for (const i of UI) $(i).classList.add('hide'); clearTimeout(filmT); $('film').className = ''; filmText(); $('skip').focus({preventScroll: true}); try { vid.currentTime = 0; } catch (e) { } hV = 0; if (!filmBad) playFilm();
 }
-function stopFilm() { const f = Co.film; clearTimeout(filmT); $('film').className = 'hide'; if (!f) return; Co.film = null; Co.skip = false; vid.pause(); }
+function stopFilm() { const f = Co.film; clearTimeout(filmT); $('film').className = 'hide'; if (!f) return; Co.film = null; Co.skip = false; vid.pause(); cine.fin(); }
 let filmT = 0;
 /** Fin en douceur : la vidéo fond au noir, la partie démarre dessous, puis le noir s'efface */
-function endFilm() { const f = Co.film; if (!f || f.fin) return; f.fin = true; if (f.duo && Co.host) tell('film'); $('film').classList.add('noir'); $('skip').disabled = true; for (let i = 1; i <= 10; i++) setTimeout(() => { if (Co.film === f) { fonduFilm = 1 - i / 10; volumes(); } }, i * 45);   // le son baisse avec l'image
+function endFilm() { const f = Co.film; if (!f || f.fin) return; f.fin = true; if (f.duo && Co.host) tell('film'); $('film').classList.add('noir'); $('film').classList.remove('joue'); $('skip').disabled = true; for (let i = 1; i <= 10; i++) setTimeout(() => { if (Co.film === f) { fonduFilm = 1 - i / 10; volumes(); } }, i * 45);   // le son baisse avec l'image
  
   filmT = setTimeout(() => { stopFilm(); $('film').className = 'noir'; f.suite(); requestAnimationFrame(() => requestAnimationFrame(() => { if (Co.film || S.mode === 'menu') return; $('film').classList.add('jeu'); filmT = setTimeout(() => $('film').className = 'hide', 800); })); }, 500); }
 function checkSkip() { const v = votes(); if (v[0] >= v[1]) endFilm(); else if (String(v) !== String(Co.fv)) filmText(); }
 $('skip').onclick = e => { e.stopPropagation(); if (!Co.film || Co.skip) return; sound('cam'); if (!Co.film.duo) return endFilm(); Co.skip = true; if (Co.host) { filmText(); checkSkip(); } else filmText(); };
 vid.addEventListener('playing', () => { if (Co.film) { Co.film.on = true; Co.film.tap = false; filmText(); } else vid.pause(); });
-vid.addEventListener('ended', () => { const f = Co.film; if (!f) return; if (!f.duo || Co.host) endFilm(); else { f.over = true; filmText(); } });
+vid.addEventListener('ended', () => finFilm());
+function finFilm() { const f = Co.film; if (!f || f.over) return; if (!f.duo || Co.host) endFilm(); else { f.over = true; filmText(); } }
 $('film').onclick = () => { if (!Co.film) return; if (Co.film.tap) playFilm(); else if (vid.muted && !mute) vid.muted = false; };    // son refusé au départ par le navigateur : un clic le remet
 
 // ------------------------------------------------------------------ CHARGEMENT
