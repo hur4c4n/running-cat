@@ -1591,6 +1591,118 @@ function gloveStep() {
 // ------------------------------------------------------------------ CHAT
 const cat = new T.Group(), inner = new T.Group(); cat.add(inner); scene.add(cat); inner.position.z = .17;
 const P = {}, parts = [], RM = new Map(); let flame, eyes = [];
+// ------------------------------------------------------------------ LE NOUVEAU CHAT ROBOT : tout en facettes, construit ici pièce par pièce sur le même squelette que l'ancien
+// Repère : celui du modèle au repos (y en haut, z devant, les pattes à y = 0). Couleurs en linéaire
+const robot2 = (() => {
+  const K = h => [h >> 16, h >> 8 & 255, h & 255].map(x => (x /= 255) < .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4), GRIS = K(0xcac6d3), NOIR = K(0x1d1c22), VERRE = K(0x0c0b10), OMBRE = K(0x55525c), SOMBRE = K(0x4c4a53), COU = K(0x8d8a96), BLEU = K(0x0a78f0), COLL = [.0, .50, 1.25], CYAN = K(0x22f4ff), ORANGE = K(0xffb014), ROUGE = K(0xff3a3e), METAL = K(0xd4d3da), BLEUF = K(0x0a62c0), BLEUN = K(0x0a3f78), BLEUM = K(0x10a4ff), HALO = K(0x0c8cff);
+  const sub = (a, b) => a.map((x, i) => x - b[i]), crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], nrm = a => { const l = Math.hypot(...a) || 1; return a.map(x => x / l); };
+  /** Un sac de triangles colorés */
+  const sac = () => { const p = [], c = [], q = {p, c, ref: [0, .6, 0],      // ref : un point à l'intérieur, pour que chaque face regarde dehors
+    tri(a, b, d, k, k2 = k, k3 = k) { const n = crs(sub(b, a), sub(d, a)), o = q.ref; if (n[0] * (a[0] + b[0] + d[0] - 3 * o[0]) + n[1] * (a[1] + b[1] + d[1] - 3 * o[1]) + n[2] * (a[2] + b[2] + d[2] - 3 * o[2]) < 0) { [b, d] = [d, b]; [k2, k3] = [k3, k2]; } p.push(...a, ...b, ...d); c.push(...k, ...k2, ...k3); }, quad(a, b, d, e, k) { q.tri(a, b, d, k); q.tri(a, d, e, k); },
+    /** Relie des anneaux de même taille ; coul : une couleur par étage, ou une seule */
+    anneaux(R, coul, bas = true, haut = true) { const n = R[0].length, old = q.ref, moy = L => [0, 1, 2].map(e => L.reduce((s, r) => s + r.reduce((t, v) => t + v[e], 0), 0) / n / L.length), C = i => Array.isArray(coul[0]) ? coul[Math.min(i, coul.length - 1)] : coul; for (let i = 0; i < R.length - 1; i++) { q.ref = moy([R[i], R[i + 1]]); for (let j = 0; j < n; j++) { const l = (j + 1) % n; q.quad(R[i][j], R[i][l], R[i + 1][l], R[i + 1][j], C(i)); } } q.ref = moy(R); const cap = (r, k, inv) => { const m = [0, 1, 2].map(e => r.reduce((s, v) => s + v[e], 0) / n); for (let j = 0; j < n; j++) { const a = r[j], b = r[(j + 1) % n]; inv ? q.tri(m, b, a, k) : q.tri(m, a, b, k); } }; if (bas) cap(R[0], C(0), true); if (haut) cap(R[R.length - 1], C(R.length - 2), false); q.ref = old; },
+    /** Un prisme : le contour P (points 3D, dans l'ordre), poussé de d et rétréci de k */
+    prisme(P, d, k, coul, dos) { const m = [0, 1, 2].map(e => P.reduce((s, v) => s + v[e], 0) / P.length), D = P.map(v => v.map((x, e) => m[e] + (x - m[e]) * k + d[e])); q.anneaux([D, P], coul, true, !dos); },
+    /** doux : la lumière de l'image est peinte sur les facettes, et le dessous ne vire pas au vert de l'herbe */
+    geo(doux = true) { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.computeVertexNormals();
+      if (doux) { const N = g.attributes.normal.array, C = g.attributes.color.array, P = g.attributes.position.array; for (let i = 0; i < N.length; i += 9) { const [x, y, z] = [N[i], N[i + 1], N[i + 2]], chaud = C[i] > C[i + 2] * 3 && C[i] > .3, k0 = .575 + .46 * (y * .88 + z * .30) + .11 * x, k = chaud ? .22 + .95 * k0 : k0, my = (P[i + 1] + P[i + 4] + P[i + 7]) / 3; for (let v = 0; v < 3; v++) { const q = Math.max(.27, Math.min(1.08, k)) * (1 + clamp((P[i + v * 3 + 1] - my) * 1.1, -.08, .08)); for (let e = 0; e < 3; e++) C[i + v * 3 + e] *= q; } } }
+      return g; }, }; return q; };
+  // ---------- outils : un tube à facettes le long d'un chemin [x, y, z, demi-largeur, demi-profondeur], n pans
+  const tube = (Q, C, n, coul, tour = 0, cote = [1, 0, 0]) => { const R = C.map((q, i) => { const d = nrm(sub(C[Math.min(C.length - 1, i + 1)], C[Math.max(0, i - 1)]).slice(0, 3)), w = nrm(crs(cote, d)), u = nrm(crs(d, w)); return Array.from({length: n}, (_, j) => { const a = tour + j / n * Math.PI * 2, x = Math.cos(a) * q[3], y = Math.sin(a) * q[4]; return [0, 1, 2].map(e => q[e] + u[e] * x + w[e] * y); }); }); Q.anneaux(R, coul); };
+  // ---------- la tête : des anneaux à 10 pans empilés. [y, demi-largeur, avant, arrière]
+  const TETE = [[.402, .148, .205, -.130], [.462, .244, .300, -.212], [.590, .302, .330, -.262], [.700, .272, .290, -.236], [.800, .172, .160, -.134]], FORME = [[.42, 1], [.90, .62], [1, -.06], [.80, -.70], [.32, -1]];
+  const ANN = TETE.map(([y, w, a, d]) => { const m = [...FORME, ...FORME.map(([x, z]) => [-x, z]).reverse()]; return m.map(([x, z]) => [x * w, y, z > 0 ? z * a : -z * d]).reverse(); });
+  /** Le point de la surface de la tête dans la direction t (0 = devant, vers sa gauche), à la hauteur y, décalé de e vers l'extérieur */
+  const surf = (t, y, e = 0) => { let i = 0; while (i < TETE.length - 2 && y > TETE[i + 1][0]) i++; const u = (y - TETE[i][0]) / (TETE[i + 1][0] - TETE[i][0]), dx = Math.sin(t), dz = Math.cos(t), R = ANN[i].map((p, j) => [p[0] + (ANN[i + 1][j][0] - p[0]) * u, p[2] + (ANN[i + 1][j][2] - p[2]) * u]); let r = .3; for (let j = 0; j < R.length; j++) { const a = R[j], b = R[(j + 1) % R.length], ex = b[0] - a[0], ez = b[1] - a[1], D = dx * ez - dz * ex; if (Math.abs(D) < 1e-9) continue; const s = (a[0] * ez - a[1] * ex) / D, k = (a[0] * dz - a[1] * dx) / D; if (s > 0 && k >= -1e-6 && k <= 1 + 1e-6) r = s; } return [dx * (r + e), y, dz * (r + e)]; };
+  // la visière : [angle, bas, haut]
+  const COINB = [[0, .557], [.10, .557], [.20, .528], [.52, .526], [.66, .540], [1.12, .640]], COINH = [[0, .652], [.17, .670], [.90, .738], [1.12, .712]], lin = (L, t) => { for (let i = 1; i < L.length; i++) if (t <= L[i][0] + 1e-9) { const [a, b] = [L[i - 1], L[i]]; return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]); } }, VIS = [0, .05, .10, .135, .17, .20, .25, .30, .355, .39, .45, .52, .56, .61, .66, .71, .76, .82, .87, .90, .93, .98, 1.03, 1.08, 1.12].map(t => [t, lin(COINB, t), lin(COINH, t)]), VISIERE = [...VIS.slice(1).reverse().map(([t, a, b]) => [-t, a, b]), ...VIS];
+  const LEV = .009;
+  const CADRE = K(0x34323c), VBAS = K(0x050508), VHAUT = K(0x24406e), REFLET = K(0x3f6296), NEON = K(0x19e6ff), NEONB = K(0x0a5fd8);
+  /** La couleur du verre : bleu nuit en haut, noir en bas */
+  const verre = (t, y) => { const a = Math.min(Math.abs(t), 1.12), b = lin(COINB, a), h = lin(COINH, a), f = Math.max(0, Math.min(1, (y - b) / (h - b))) ** 2.6; return [0, 1, 2].map(i => VBAS[i] + (VHAUT[i] - VBAS[i]) * f); };
+  function visiere(Q, L) {
+    for (let i = 0; i < VISIERE.length - 1; i++) { const [t, a, b] = VISIERE[i], [t2, a2, b2] = VISIERE[i + 1], M = 14; for (let j = 0; j < M; j++) { const y = (o, h, k) => o + (h - o) * k / M, q = (T, o, h, k) => [surf(T, y(o, h, k), LEV), verre(T, y(o, h, k))], [A, ka] = q(t, a, b, j), [B, kb] = q(t2, a2, b2, j), [C, kc] = q(t2, a2, b2, j + 1), [D, kd] = q(t, a, b, j + 1); L.tri(A, B, C, ka, kb, kc); L.tri(A, C, D, ka, kc, kd); } }
+    // les reflets : deux bandes en biais de chaque côté, hors des yeux
+    for (const s of [1, -1]) for (const [t0, w] of [[.60, .11], [.755, .035]]) { const M = 16, p = (k, d) => { const f = k / M, t = t0 + d + (1 - f) * -.0 + f * .16, b = lin(COINB, t) + .012, h = lin(COINH, t) - .012, y = b + (h - b) * f; return [surf(s * t, y, LEV + .0035), verre(t, y).map((v, i) => v + REFLET[i] * f * .85)]; }; for (let k = 0; k < M; k++) for (let c = 0; c < 3; c++) { const [A, ka] = p(k, w * c / 3), [B, kb] = p(k, w * (c + 1) / 3), [C, kc] = p(k + 1, w * (c + 1) / 3), [D, kd] = p(k + 1, w * c / 3); L.tri(A, B, C, ka, kb, kc); L.tri(A, C, D, ka, kc, kd); } }
+    // autour : une ligne de néon, puis un cadre sombre en relief
+    const C = [...VISIERE.map(([t, a]) => [t, a]), ...VISIERE.slice().reverse().map(([t, , b]) => [t, b])], n = C.length; for (let i = 0; i < n; i++) { const pr = C[(i + n - 1) % n], su = C[(i + 1) % n], c = C[i], nx = (su[1] - pr[1]), ny = -(su[0] - pr[0]) * .31, l = Math.hypot(nx, ny) || 1; C[i] = [...c, nx / l / .31, ny / l]; }
+    for (let i = 0; i < n; i++) { const a = C[i], b = C[(i + 1) % n], P = (c, w, e) => surf(c[0] + c[2] * w, c[1] + c[3] * w, e), R = (S, w, e, w2, e2, k, k2 = k) => { const A = P(a, w, e), B = P(b, w, e), D = P(b, w2, e2), E = P(a, w2, e2); S.tri(A, D, B, k, k2, k); S.tri(A, E, D, k, k2, k2); }; R(L, -.010, LEV + .0035, -.0028, LEV + .005, NEONB, NEON); R(L, -.0028, LEV + .005, .001, LEV + .006, NEON); R(Q, .001, LEV + .005, .004, LEV + .014, CADRE); R(Q, .004, LEV + .014, .015, LEV + .014, CADRE); R(Q, .015, LEV + .014, .023, -.001, CADRE); }
+    // derrière, deux petites lumières en biais
+    for (const s of [1, -1]) for (const d of [0, .10]) { const p = (t, y, e) => surf(s * t, y, e), q = [[1.235 + d, .622 + d * .10], [1.275 + d, .622 + d * .10], [1.305 + d, .666 - d * .06], [1.265 + d, .666 - d * .06]]; L.quad(...q.map(([t, y]) => p(t, y, .005)), NEON); }
+  }
+  /** Une forme posée sur la visière : une gélule de demi-largeur a et demi-hauteur b */
+  const oeilP = (s, x, y, e) => { const X = s * .108 + x; let t = X / .32; for (let i = 0; i < 9; i++) t += (X - surf(t, .610 + y)[0]) * 2.6; return surf(t, .610 + y, e); };
+  /** L'air fâché : le haut de l'œil est coupé en biais, plus bas vers le nez */
+  const fache = (s, x, y, f) => Math.min(y, .033 + .66 * s * x + f * .016);
+  function gelule(Q, s, a, b, e, k, a2, b2, e2, k2) { const N = 32, P = (A, B, i) => { const q = i / N * Math.PI * 2, c = Math.cos(q), n = Math.sin(q); return [c * A, Math.sign(n) * (B - A) * (Math.abs(n) > .02 ? 1 : 0) + n * A]; }, M = 6, pt = (f, i) => { const u = P(a, b, i), v = a2 ? P(a2, b2, i) : u, g = a2 ? [u[0] + (v[0] - u[0]) * f, u[1] + (v[1] - u[1]) * f] : [u[0] * f, u[1] * f]; return oeilP(s, g[0], fache(s, g[0], g[1], a2 ? f : 0), a2 ? e + (e2 - e) * f : e); }, co = (f, i = 0) => { if (!a2) return k; const u = P(a + (a2 - a) * f, b + (b2 - b) * f, i), X = s * .108 + u[0], y = .610 + fache(s, u[0], u[1], f), v = verre(X / .30, y); return [0, 1, 2].map(e => v[e] + (k[e] - v[e]) * (1 - f) ** 1.6); };
+    for (let m = 0; m < M; m++) for (let i = 0; i < N; i++) { const f = m / M, g = (m + 1) / M, A = pt(f, i), B = pt(f, i + 1), C = pt(g, i), D = pt(g, i + 1); Q.tri(A, C, D, co(f, i), co(g, i), co(g, i + 1)); if (m || a2) Q.tri(A, D, B, co(f, i), co(g, i + 1), co(f, i + 1)); } }
+  const yeux = () => { const Q = [sac(), sac()]; [1, -1].forEach((s, i) => { gelule(Q[i], s, .032, .054, LEV + .007, CYAN); gelule(Q[i], s, .032, .054, LEV + .007, HALO, .047, .069, LEV + .005, VERRE); }); return Q; };
+  /** Les traits noirs : un petit tube carré qui suit des points */
+  const trait = (Q, P, r, k = NOIR) => tube(Q, P.map(p => [...p, r, r]), 6, k, .5, [0, 0, 1]);
+  const bouche = Q => { const z = (x, y) => surf(Math.atan2(x, .33), y, .003); trait(Q, [z(0, .525), z(0, .488)], .0062); for (const s of [1, -1]) trait(Q, [z(0, .490), z(s * .022, .486), z(s * .044, .486), z(s * .060, .491)], .0062); };
+  function tete(Q, L) {
+    Q.anneaux(ANN, GRIS); visiere(Q, L);
+    { const z = (x, y, e) => surf(Math.atan2(x, .32), y, e), P = [z(0, .508, .014), z(.010, .510, .014), z(.036, .541, .012), z(.032, .551, .012), z(-.032, .551, .012), z(-.036, .541, .012), z(-.010, .510, .014)]; Q.prisme(P.map(([x, y, w]) => [x, y, w + .018]), [0, 0, -.03], 1.25, NOIR); }      // le nez
+    for (const s of [1, -1]) {   // les oreilles : épaisses, creusées, le fond lumineux
+      const f = P => s > 0 ? P : P.slice().reverse(), pt = (x, y, d = 0) => [s * x, y, .052 - Math.abs(x - .18) * .10 - (y - .8) * .10 + d], E = f([pt(.070, .790), pt(.262, .672), pt(.306, .772), pt(.228, .972)]), m = [0, 1, 2].map(e => E.reduce((a, v) => a + v[e], 0) / 4), I = E.map(v => v.map((x, e) => m[e] + (x - m[e]) * .62)), F = I.map(v => [m[0] + (v[0] - m[0]) * .97, m[1] + (v[1] - m[1]) * .97, v[2] - .026]);
+      Q.prisme(E, [s * .006, -.012, -.135], .80, GRIS, true); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; Q.quad(E[i], E[j], I[j], I[i], GRIS); const B = i === 3 ? BLEUN : BLEUF; L.quad(I[i], I[j], F[j], F[i], B); }
+      const c = [m[0], m[1] - .014, m[2] - .025], an = k => F.map(v => v.map((x, e) => c[e] + (x - c[e]) * k)), A1 = an(.74), A2 = an(.54); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; L.tri(F[i], F[j], A1[j], BLEU, BLEU, BLEUM); L.tri(F[i], A1[j], A1[i], BLEU, BLEUM, BLEUM); L.tri(A1[i], A1[j], A2[j], BLEUM, BLEUM, CYAN); L.tri(A1[i], A2[j], A2[i], BLEUM, CYAN, CYAN); L.tri(c, A2[i], A2[j], CYAN); }
+      // les moustaches : une douille noire, une tige en métal
+      for (const [y, dy] of [[.524, .24], [.492, -.24]]) { const o = surf(s * .70, y, -.014), d = nrm([s * .95, dy, .16]), at = k => o.map((x, e) => x + d[e] * k); tube(Q, [[...at(0), .0155, .0155], [...at(.052), .0155, .0155]], 10, NOIR, 0, [0, 1, 0]); tube(Q, [[...at(.04), .0125, .0125], [...at(.146), .0125, .0125]], 10, METAL, 0, [0, 1, 0]); tube(Q, [[...at(.145), .0125, .0125], [...at(.148), .0120, .0120]], 10, NOIR, 0, [0, 1, 0]); }
+    }
+    { const P = [[-.078, .772, .222], [.078, .772, .222], [.092, .806, .120], [.078, .822, -.105], [-.078, .822, -.105], [-.092, .806, .120]], H = P.map(([x, y, z]) => [x * .93, y + .046, z * .97 - .006]), n = 6; for (let i = 0; i < n; i++) { const j = (i + 1) % n; Q.quad(P[i], P[j], H[j], H[i], NOIR); } Q.quad(H[0], H[1], H[2], H[5], SOMBRE); Q.quad(H[5], H[2], H[3], H[4], SOMBRE); }      // la plaque sur le crâne
+  }
+  const oct = (z, w, h, y, b = .42) => [[w, -h * b], [w, h * b], [w * .55, h], [-w * .55, h], [-w, h * b], [-w, -h * b], [-w * .55, -h], [w * .55, -h]].map(([a, c]) => [a, y + c, z]);
+  function corps(Q) {
+    Q.anneaux([oct(-.42, .080, .080, .285), oct(-.33, .112, .108, .280), oct(-.18, .106, .104, .270), oct(-.05, .110, .098, .272)], NOIR);      // la taille
+    const boule = (cx, cy, cz, a, b, c, tour) => Q.anneaux([-1.25, -.78, -.1, .55, 1.15].map(f => Array.from({length: 8}, (_, j) => { const t = tour + j * Math.PI / 4, q = Math.cos(f); return [cx + Math.cos(t) * q * a, cy + Math.sin(f) * b, cz + Math.sin(t) * q * c]; })), GRIS);
+    Q.anneaux([oct(-.135, .115, .094, .278, .30), oct(-.092, .176, .116, .268, .30), oct(.070, .172, .118, .260, .30), oct(.160, .100, .078, .256, .30)], GRIS);      // le poitrail
+    for (const s of [1, -1]) boule(s * .066, .264, -.010, .104, .100, .112, Math.PI / 8);
+    // les arches : le corps passe par-dessus le haut de chaque patte, avec un creux sombre dessous
+    const arche = (s, y, z, ri, re, x0, x1, a0, a1) => { const n = 8, p = (i, r, x) => { const a = a0 + (a1 - a0) * i / n; return [s * x, y + Math.sin(a) * r, z + Math.cos(a) * r]; }; for (let i = 0; i < n; i++) { Q.ref = [0, y, z]; Q.quad(p(i, re, x0), p(i + 1, re, x0), p(i + 1, re, x1 - .012), p(i, re, x1 - .012), GRIS); Q.quad(p(i, re, x1 - .012), p(i + 1, re, x1 - .012), p(i + 1, re - .008, x1), p(i, re - .008, x1), GRIS); Q.quad(p(i, re - .008, x1), p(i + 1, re - .008, x1), p(i + 1, ri, x1), p(i, ri, x1), GRIS); Q.ref = [s * x0, y + 9, z]; Q.quad(p(i, ri, x1), p(i + 1, ri, x1), p(i + 1, ri, x0), p(i, ri, x0), OMBRE); } };
+    for (const s of [1, -1]) { arche(s, .262, -.002, .103, .121, .05, .192, .10, 3.0); arche(s, .300, -.362, .124, .142, .05, .180, .0, 3.1); }
+    Q.anneaux([oct(-.560, .070, .066, .296, .30), oct(-.500, .138, .124, .306, .30), oct(-.330, .146, .134, .306, .30), oct(-.236, .112, .104, .292, .30)], GRIS);      // les hanches
+    tube(Q, [[0, .325, 0, .120, .120], [0, .47, 0, .120, .120]], 14, COU);
+    const n = 28, R = [[.140, .354], [.166, .354], [.169, .360], [.169, .398], [.166, .404], [.140, .404]].map(([r, y]) => Array.from({length: n}, (_, i) => { const a = -i / n * Math.PI * 2; return [Math.cos(a) * r, y - Math.sin(a) * .022, Math.sin(a) * r]; })); Q.anneaux([...R, R[0]], COLL, false, false);      // le collier
+  }
+  function patte(Q, s, av) {
+    const x = s * (av ? .210 : .182), z = av ? .098 : -.488, P = (w, y, a, b) => [[w, y, a * .45], [w * .72, y, a], [-w * .72, y, a], [-w, y, a * .45], [-w, y, -b * .6], [-w * .6, y, -b], [w * .6, y, -b], [w, y, -b * .6]].map(([X, Y, Z]) => [x + X, Y, z + Z]).reverse();
+    if (av) tube(Q, [[s * .146, .357, -.004, .034, .034], [s * .150, .336, -.003, .074, .070], [s * .158, .284, .002, .094, .096], [s * .170, .226, .024, .092, .094], [s * .194, .138, .058, .079, .079], [s * .206, .092, .078, .076, .076], [s * .208, .086, .080, .070, .070]], 8, [GRIS, GRIS, GRIS, GRIS, NOIR, NOIR], Math.PI / 8);
+    else tube(Q, [[s * .140, .416, -.358, .034, .042], [s * .146, .392, -.360, .072, .084], [s * .150, .318, -.366, .093, .116], [s * .162, .236, -.402, .090, .106], [s * .174, .144, -.453, .077, .082], [s * .180, .098, -.478, .074, .076], [s * .181, .090, -.480, .068, .068]], 8, [GRIS, GRIS, GRIS, GRIS, NOIR, NOIR], Math.PI / 8);
+    Q.anneaux([P(.080, .002, .124, .088), P(.085, .012, .131, .092), P(.083, .076, .127, .090), P(.071, .108, .084, .076), P(.052, .116, .050, .060)], GRIS);      // le pied
+    for (const e of [-1, 1]) { const X = x + e * .028, f = z + .131; Q.anneaux([[.006, f + .001], [.040, f + .001], [.066, f - .001]].map(([y, w]) => [[X - .0068, y, w - .012], [X - .0068, y, w + .0035], [X + .0068, y, w + .0035], [X + .0068, y, w - .012]]), NOIR); }      // les traits des doigts
+  }
+  function queue(Q) { const J = [[.285, -.500], [.262, -.640], [.270, -.770], [.318, -.880], [.400, -.965], [.500, -1.012], [.605, -1.035]], N = 7, at = u => { const f = u * (J.length - 1), i = Math.min(J.length - 2, f | 0), k = f - i, q = (e) => { const a = J[Math.max(0, i - 1)][e], b = J[i][e], d = J[i + 1][e], g = J[Math.min(J.length - 1, i + 2)][e]; return .5 * (2 * b + (d - a) * k + (2 * a - 5 * b + 4 * d - g) * k * k + (3 * b - a - 3 * d + g) * k * k * k); }; return [0, q(0), q(1)]; }; const P = Array.from({length: N + 1}, (_, i) => { const u = i / N, r = .076 - .006 * Math.sin(u * 3.1); return [...at(u), r, r]; }); tube(Q, P, 8, Array.from({length: N}, (_, i) => i % 2 ? GRIS : NOIR), Math.PI / 8); }
+const OF = [.002, .728, -1.030], DF = nrm([.05, .03, 1]);
+  function fusee(Q) {
+    const o = OF, d = DF, u = nrm(crs([0, 1, 0], d)), w = crs(d, u), at = (a, r0, t, r = r0 * 1.13) => [0, 1, 2].map(e => o[e] + d[e] * a * 1.08 + u[e] * r * Math.cos(t) + w[e] * r * Math.sin(t)), R = (a, r) => Array.from({length: 8}, (_, j) => at(a, r, Math.PI / 8 + j * Math.PI / 4));
+    Q.anneaux([R(-.270, .104), R(-.120, .172), R(.050, .168), R(.158, .140), R(.158, .1405), R(.255, .098), R(.255, .098), R(.415, .001)], [GRIS, GRIS, GRIS, NOIR, NOIR, ROUGE, ROUGE]);
+    for (let k = 0; k < 3; k++) { const t = Math.PI / 2 + k * Math.PI * 2 / 3, F = [[.105, .130], [-.160, .130], [-.325, .215], [-.285, .285], [-.085, .258]], e = .027, m = (q, s) => at(q[0], q[1], t).map((x, i) => x + (u[i] * -Math.sin(t) + w[i] * Math.cos(t)) * e * s); Q.anneaux([F.map(q => m(q, 1)), F.map(q => m(q, -1))], ORANGE); }      // les ailerons
+  }
+  // ---------- montage
+  let cache = null; const REPOS = {};
+  const pieces = () => { if (cache) return cache; const g = f => { const Q = sac(); f(Q); return Q.geo(); }, L = sac(), T_ = sac(); tete(T_, L); const y = yeux().map(q => q.geo(false)); return cache = {tete: T_.geo(), lum: L.geo(false), bouche: g(bouche), corps: g(corps), yeux: y, fL: g(q => patte(q, 1, true)), fR: g(q => patte(q, -1, true)), rL: g(q => patte(q, 1, false)), rR: g(q => patte(q, -1, false)), queue: g(queue), fusee: g(fusee)}; };
+  const MAT = new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide}), LUM = new T.MeshBasicMaterial({vertexColors: true, side: T.DoubleSide}); MAT.name = 'Robot2'; LUM.name = 'Robot2Lum';
+  /** Remplace les pièces d'un modèle tout juste chargé, au repos. Les nœuds restent : pattes, tête, queue, fusée et yeux bougent comme avant */
+  function habille(root) {
+    root.updateWorldMatrix(true, true); const N = n => root.getObjectByName(n), G = pieces(), inv = new T.Matrix4().copy(root.matrixWorld).invert(), loc = (g, n) => g.clone().applyMatrix4(new T.Matrix4().copy(n.matrixWorld).invert().multiply(root.matrixWorld)), garde = new Set(['Leg_Front_L', 'Leg_Front_R', 'Leg_Rear_L', 'Leg_Rear_R', 'Tail', 'Eye_L', 'Eye_R']), vieux = [];
+    root.traverse(o => { if (!REPOS[o.name]) REPOS[o.name] = inv.clone().multiply(o.matrixWorld); if (o.isMesh && !garde.has(o.name)) vieux.push(o); });
+    for (const [n, k] of [['Leg_Front_L', 'fL'], ['Leg_Front_R', 'fR'], ['Leg_Rear_L', 'rL'], ['Leg_Rear_R', 'rR'], ['Tail', 'queue']]) { const o = N(n); o.geometry = loc(G[k], o); o.material = MAT; }
+    ['Eye_L', 'Eye_R'].forEach((n, i) => { const o = N(n), s = i ? -1 : 1, c = V(...oeilP(s, 0, 0, 0)), h = o.parent; o.position.copy(h.worldToLocal(root.localToWorld(c))); o.quaternion.copy(h.quaternion).invert(); o.scale.setScalar(1); o.updateWorldMatrix(true, false); o.geometry = loc(G.yeux[i], o); o.material = LUM; });
+    const pose = (n, k, m) => { const o = N(n), e = new T.Mesh(loc(G[k], o), m); e.name = 'R2_' + k; o.add(e); }; pose('Head_Pivot', 'tete', MAT); pose('Head_Pivot', 'bouche', MAT); pose('Head_Pivot', 'lum', LUM); pose('Body_Pivot', 'corps', MAT); pose('Rocket_Pivot', 'fusee', MAT);
+    for (const o of vieux) { o.removeFromParent(); } return root;
+  }
+  /** Le film a ses propres copies des pièces, chacune avec son mouvement : on met les nouvelles à la place. La tête y est tournée comme l'ancienne, pour que la bouche et les yeux animés tombent juste */
+  const FILM = {robot_Chest: ['corps'], robot_Leg_Front_L: ['fL'], robot_Leg_Front_R: ['fR'], robot_Leg_Rear_L: ['rL'], robot_Leg_Rear_R: ['rR'], robot_Tail: ['queue'], robot_Rocket_Body: ['fusee'], robot_Eye_L: ['yeux'], robot_Mouth_Center: ['bouche'], 'robot_Head_Top_Plate|tex:Graphite': ['tete', 'lum']};
+  function film(e, n, k) {
+    const L = FILM[n + '|' + k] || (n === 'robot_Head_Top_Plate' ? null : FILM[n]); if (!L) { e.geometry = VIDE; return; } const G = pieces(), H = REPOS.Head_Pivot, piv = new T.Vector3().setFromMatrixPosition(H), tourne = new T.Matrix4().copy(H).multiply(new T.Matrix4().makeTranslation(-piv.x, -piv.y, -piv.z)), C1 = new T.Matrix4().set(1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1), R = REPOS[n.slice(6)], m = C1.multiply(new T.Matrix4().copy(R).invert());
+    const g = c => { const M4 = m.clone(); if (['tete', 'lum', 'yeux', 'bouche'].includes(c)) M4.multiply(tourne); return (c === 'yeux' ? G.yeux : [G[c]]).map(q => q.clone().applyMatrix4(M4)); }, pose = (o, q, mt) => { o.geometry = q; o.material = mt; }; const [a, b] = g(L[0]), basic = L[0] === 'yeux'; pose(e, a, basic ? LUM : MAT); const plus = (q, mt) => { const c = new T.Mesh(q, mt); c.frustumCulled = false; c.castShadow = c.receiveShadow = mt === MAT; e.add(c); }; if (b) plus(b, LUM); if (L[1]) plus(g(L[1])[0], LUM);
+  }
+  const VIDE = new T.BufferGeometry(); VIDE.setAttribute('position', new T.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)); VIDE.setAttribute('normal', new T.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); VIDE.setAttribute('color', new T.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+  /** La fusée qui vole : la même que sur la queue, bien droite, le nez vers +z */
+  const vol = () => { const d = V(...DF), u = V(0, 1, 0).cross(d).normalize(), w = d.clone().cross(u), e = new T.Mesh(pieces().fusee.clone().applyMatrix4(new T.Matrix4().makeBasis(u, w, d).transpose().multiply(new T.Matrix4().makeTranslation(-OF[0], -OF[1], -OF[2]))), MAT); e.castShadow = true; return e; };
+  return {habille, film, pieces, vol};
+})();
 function queueSouple(B, tail, rocket) {
   // La queue d'une seule pièce devient souple : 3 os répartis le long de la courbe
   const J = [[.27, -.52], [.336, -.856], [.442, -.982], [.58, -1.03]].map(p => V(0, ...p)), bones = [];
@@ -1606,7 +1718,7 @@ function queueSouple(B, tail, rocket) {
   return {bones, sk};
 }
 function setupCat(gltf) {
-  const root = gltf.scene.getObjectByName('RobotCat'), N = n => root.getObjectByName(n); shadow(root); root.traverse(m => { if (m.isMesh) RM.set(m.material.name, m.material); if (m.material?.metalness > .3) m.material.metalness = .25; }); inner.add(root); cat.updateMatrixWorld(true);
+  const root = robot2.habille(gltf.scene.getObjectByName('RobotCat')), N = n => root.getObjectByName(n); shadow(root); root.traverse(m => { if (m.isMesh) RM.set(m.material.name, m.material); if (m.material?.metalness > .3) m.material.metalness = .25; }); inner.add(root); cat.updateMatrixWorld(true);
   const B = N('Body_Pivot'); B.attach(N('Head_Pivot'));
   const tail = N('Tail'), rocket = N('Rocket_Pivot'), {bones} = queueSouple(B, tail, rocket);
   // Pièces du ragdoll : nœud, parent, masse, centre, sphères [x,y,z,r], axe et angle de l'articulation
@@ -1625,9 +1737,29 @@ function setupCat(gltf) {
 
 // ------------------------------------------------------------------ CHAT ZOMBIE ET SA TOMBE (zombie.js, fait par make-zombie.py)
 // Le zombie est un costume posé sur le même corps que le chat-fusée : même marche, même nage, même ragdoll.
+/** Les yeux du zombie, tout jaune pâle, sans pupille : on repeint l'iris, et le noir qui est dedans. P : positions, C : couleurs, n : sommets à traiter ensemble (3 = un triangle) */
+const PALE = [1, .859375, .21875], PALM = new T.MeshBasicMaterial({color: 0xffffff, vertexColors: true, side: T.DoubleSide}), pale = (C, i) => C[i] === 1 && C[i + 1] === .859375 && C[i + 2] === .21875;
+function palis(P, C, n, P2, C2) {      // P2, C2 : une autre pièce, qui porte la pupille
+  const iris = []; for (let i = 0; i < C.length; i += 3) if (C[i] > .6 && C[i + 1] / C[i] > .58 && C[i + 1] / C[i] < .68 && C[i + 2] < .02) iris.push(i); if (!iris.length) return; let lo = [9, 9, 9], hi = [-9, -9, -9]; for (const i of iris) for (let e = 0; e < 3; e++) { lo[e] = Math.min(lo[e], P[i + e]); hi[e] = Math.max(hi[e], P[i + e]); }
+  const G = hi[0] - lo[0] > hi[1] - lo[1] ? 0 : 1, mid = (lo[G] + hi[G]) / 2, B = [0, 1].map(s => { const b = [9, 9, 9, -9, -9, -9]; for (const i of iris) if ((P[i + G] > mid) === !!s) for (let e = 0; e < 3; e++) { b[e] = Math.min(b[e], P[i + e]); b[e + 3] = Math.max(b[e + 3], P[i + e]); } return b; });
+  for (const i of iris) C.splice ? (C[i] = PALE[0], C[i + 1] = PALE[1], C[i + 2] = PALE[2]) : C.set(PALE, i);
+  if (P2) { P = P2; C = C2; }
+  for (let i = 0; i < C.length; i += 3 * n) { if (C[i] > .06 || C[i + 1] > .06 || C[i + 2] > .06) continue; const m = [0, 0, 0]; for (let v = 0; v < n; v++) for (let e = 0; e < 3; e++) m[e] += P[i + v * 3 + e] / n; if (B.some(b => { let s = 0; for (let e = 0; e < 3; e++) { const r = Math.max(.012, (b[e + 3] - b[e]) / 2); s += ((m[e] - (b[e] + b[e + 3]) / 2) / r) ** 2 * (r < .03 ? .4 : 1); } return s < 1; })) for (let v = 0; v < n; v++) for (let e = 0; e < 3; e++) C[i + v * 3 + e] = PALE[e]; }
+}
+/** Les yeux à part : ils brillent, même à l'ombre. g : la tête ; renvoie la géométrie des yeux et les enlève de g */
+function yeuxPales(g) {
+  const P = g.attributes.position, C = g.attributes.color.array, I = g.index ? Array.from(g.index.array) : Array.from({length: P.count}, (_, i) => i), y = [], a = []; for (let i = 0; i < I.length; i += 3) (pale(C, I[i] * 3) && pale(C, I[i + 1] * 3) && pale(C, I[i + 2] * 3) ? y : a).push(I[i], I[i + 1], I[i + 2]); if (!y.length) return null;
+  const mk = L => { const q = new T.BufferGeometry(); for (const n of ['position', 'normal', 'color']) { const A = g.attributes[n].array, o = new Float32Array(L.length * 3); L.forEach((k, i) => { for (let e = 0; e < 3; e++) o[i * 3 + e] = A[k * 3 + e]; }); q.setAttribute(n, new T.Float32BufferAttribute(o, 3)); } return q; }; return {yeux: mk(y), reste: mk(a)};
+}
+/** Le film : l'iris et la pupille du zombie y sont dans deux pièces, qu'on repeint quand on a les deux. Les yeux dessinés du robot passent devant sa nouvelle visière */
+function yeuxFilm(e, m, vu) {
+  if (/^(Content|Oeil_Bord|Oeil_Peur)\.002$/.test(m.n)) e.geometry.translate(0, -.034, 0);
+  const lot = m.n === 'Oeil_Bord.004' ? [e] : m.n === 'zombie_Ear_L' ? (vu[m.k] = e, vu.mat && vu.lum ? [vu.lum, vu.mat] : []) : []; if (!lot.length) return; const A = lot.map(o => [o.geometry.attributes.position.array, o.geometry.attributes.color.array]); lot[1] ? palis(...A[0], 1, ...A[1]) : palis(...A[0], 1);
+  for (const o of lot) { const y = yeuxPales(o.geometry); if (!y) continue; o.geometry = y.reste; const c = new T.Mesh(y.yeux, PALM); c.frustumCulled = false; o.add(c); }
+}
 let suit = null; const ZG = {}, BROOM = V(-.212, .252, -.15);                       // BROOM : milieu du balai sur le modèle
 for (const D of [window.ZOMBIE, window.CHATON]) { const raw = T.inflateSync(Uint8Array.from(atob(D.bin), c => c.charCodeAt(0))).buffer, n = D.parts.reduce((a, q) => a + q[1], 0), XY = new Int16Array(raw, 0, n * 9), CI = new Uint8Array(raw, n * 18, n); let o = 0;
-  for (const [k, c] of D.parts) { const g = ZG[k] = new T.BufferGeometry(), col = []; for (let i = o; i < o + c; i++) for (let v = 0; v < 3; v++) col.push(...D.pal[CI[i]]); g.setAttribute('position', new T.Float32BufferAttribute(Float32Array.from(XY.subarray(o * 9, (o + c) * 9), x => x / 16000), 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); o += c; } }
+  for (const [k, c] of D.parts) { const g = ZG[k] = new T.BufferGeometry(), col = []; for (let i = o; i < o + c; i++) for (let v = 0; v < 3; v++) col.push(...D.pal[CI[i]]); if (D === window.ZOMBIE && k === 'head') palis(Float32Array.from(XY.subarray(o * 9, (o + c) * 9), x => x / 16000), col, 3); g.setAttribute('position', new T.Float32BufferAttribute(Float32Array.from(XY.subarray(o * 9, (o + c) * 9), x => x / 16000), 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); o += c; if (D === window.ZOMBIE && k === 'head') { const y = yeuxPales(g); if (y) { ZG.head = y.reste; ZG.yeuxz = y.yeux; } } } }
 const local = (k, node, root) =>  ZG[k].clone().applyMatrix4(new T.Matrix4().copy(node.matrixWorld).invert().multiply(root.matrixWorld));
 /** Prépare le costume sur un chat au repos. N : nom de la pièce -> nœud du modèle */
 function dress(root, N, pre = '') {
@@ -1646,7 +1778,7 @@ function kawai(root, tete) {
   for (const s of [1, -1]) { const j = b(g, s * .178, .455, .236, .034, .019, .012, 0xff8f86); j.rotation.y = s * .75; } root.updateWorldMatrix(true, true); new T.Matrix4().copy(tete.matrixWorld).invert().multiply(root.matrixWorld).decompose(g.position, g.quaternion, g.scale); g.visible = false; tete.add(g); return g;
 }
 /** Tous les costumes d'un chat : 1 = zombie, 2 = sorcier, 3 = gros chat, 4 = chaton (0 = chat-fusée, sans costume) */
-function wardrobe(root, N) { const B = N.torso, w = {kind: 0, 1: dress(root, N), 2: dress(root, {...N, broom: B}, 'w:'), 3: dress(root, N, 'g:'), 4: dress(root, {...N, brow: N.head}, 'b:')}, d = w[2]; w[4].brow = w[4].add.find(m => m.name === 'Z_brow'); w.kawai = kawai(root, N.head); d.broom = d.add.find(m => m.name === 'Z_broom'); d.grip = BROOM.clone().applyMatrix4(new T.Matrix4().copy(B.matrixWorld).invert().multiply(root.matrixWorld)); return w; }
+function wardrobe(root, N) { const B = N.torso, w = {kind: 0, 1: dress(root, N), 2: dress(root, {...N, broom: B}, 'w:'), 3: dress(root, N, 'g:'), 4: dress(root, {...N, brow: N.head}, 'b:')}, d = w[2]; w[4].brow = w[4].add.find(m => m.name === 'Z_brow'); w.kawai = kawai(root, N.head); { const y = new T.Mesh(local('yeuxz', N.head, root), PALM); y.name = 'Z_yeuxz'; y.visible = false; N.head.add(y); w[1].add.push(y); } d.broom = d.add.find(m => m.name === 'Z_broom'); d.grip = BROOM.clone().applyMatrix4(new T.Matrix4().copy(B.matrixWorld).invert().multiply(root.matrixWorld)); return w; }
 function dressAs(w, k) { if (w.kind === k) return; if (w.kind) wear(w[w.kind], false); w.kind = k; if (k) wear(w[k], true); }
 function wear(d, on) { if (d.on === on) return; d.on = on; for (const [o, g, m, z] of d.swap) { o.geometry = on ? z : g; o.material = on ? d.mat : m; } for (const [o, v] of d.hid) o.visible = !on && v; for (const o of d.add) o.visible = on; }
 /** La queue du zombie et du sorcier est souple aussi : 3 os qui copient ceux de la queue du chat-fusée */
@@ -1900,7 +2032,7 @@ function depart(slot) { const jeu = Co.play && Co.mates.some(m => m.in), d = slo
 function spawn() { wake(); const [px, pz, py] = depart(Co.on ? Co.slot : -1); pl.position.set(px, ground(px, pz) + R + .1, pz); pl.velocity.setZero(); prev.copy(pl.position); S.yaw = view.yaw = py; S.safe = 1.2; S.vy = 0; S.jumps = 0; S.tick = 0; makeDoll(); }
 
 // ------------------------------------------------------------------ RAGDOLL ACTIF (façon Gang Beasts)
-// Le corps du chat est TOUJOURS un ragdoll. Éveillé, des « muscles » mous tirent chaque pièce vers la pose voulue ;
+// Le corps du chat est un ragdoll quand il tombe, vole ou nage (à pied, netStep le pose sur l'animation). Éveillé, des « muscles » mous tirent chaque pièce vers la pose voulue ;
 // assommé (S.doll), les muscles sont coupés. force : 0 = tout mou, 1 = raide. vif : vitesse de réaction.
 const MUSCLE = {body: {force: .32, vif: 11}, head: {force: .26, vif: 12}, leg: {force: .5, vif: 17}, tail: {force: .26, vif: 11}, rocket: {force: .2, vif: 9}, suivi: .42};
 const mw = new T.Matrix4(), mp = new T.Matrix4(), one = V(1, 1, 1), tq = new T.Quaternion(), tp = V(), ts = V(), er = new T.Quaternion(), pw = new T.Quaternion();
@@ -1935,10 +2067,11 @@ function muscles() { // une fois par pas de physique, quand le chat est éveill�
   const ax = (vx - pv.x) / H, az = (vz - pv.z) / H; pv.x += (vx - pv.x) * .12; pv.z += (vz - pv.z) * .12; const fwd = clamp((ax * sy + az * cy) * .0035, -.3, .3), lat = clamp((ax * cy - az * sy) * .0035, -.3, .3);
   const a = {body: [air ? -up * .4 : fwd + .06 * Math.sin(S.phase * 2) * m, w * .06 * m, w * .09 * m - lat * .6 + Math.sin(t * 1.3) * .02 * idle], head: [air ? up * .3 : Math.sin(t * 1.6) * .06, Math.sin(t * .6) * .2 * idle, -w * .1 * m + Math.sin(t * .9) * .05 * idle],
     fL: [air ? -1 : w * A, 0, 0], fR: [air ? -.8 : -w * A, 0, 0], rL: [air ? .9 : -w * A, 0, 0], rR: [air ? .7 : w * A, 0, 0], t0: [0, Math.sin(t * 2.2) * .3, 0], t1: [0, Math.sin(t * 2.2 - .6) * .3, 0], t2: [0, 0, Math.sin(t * 2.2 - 1.1) * .2], rocket: [S.boost > 0 ? -.2 : 0, 0, 0]};
+  sty.y = 0; if (!S.mamie && !S.swim && !S.bm) styleChat(a, v, air, up, t);
   if (S.monte) { S.phase += H * Math.abs(pl.velocity.y + GRAVITY * H) * 3.2; const c = Math.sin(S.phase) * .5; a.body = [-1.2, 0, 0]; a.head = [.75, 0, 0]; a.fL = [-.5 + c, 0, 0]; a.fR = [-.5 - c, 0, 0]; a.rL = [.3 - c, 0, 0]; a.rR = [.3 + c, 0, 0]; }
   if (S.swim) { const c = Math.cos(S.phase), g = .35 + .65 * Math.min(m, 1), dv = clamp(-pl.velocity.y * .25, -.6, .6); S.phase += H * 3.5; a.body = [dv - .12, 0, w * .07]; a.head = [-dv * .6 - .1, 0, -w * .05]; a.fL = [-.9 + w * .8 * g, 0, 0]; a.fR = [-.9 - w * .8 * g, 0, 0]; a.rL = [.7 - c * .6 * g, 0, 0]; a.rR = [.7 + c * .6 * g, 0, 0]; }
   if (S.bm) { const f = Math.sin(t * 13) * .22; a.body = [-S.bm.h * .8 - .08, 0, Math.sin(t * 5) * .1]; a.head = [.12, 0, Math.sin(t * 7) * .1]; a.fL = [-.75 + f, 0, .35]; a.fR = [-.75 - f, 0, -.35]; a.rL = [.55 - f, 0, .35]; a.rR = [.55 + f, 0, -.35]; }
-  if (S.mamie) { Object.assign(a, allure(S.phase, v, air, S.swim, t)); if (S.mm.t < COUP[2]) a.body[1] -= geste(S.mm.t, 0) * .3; if (S.swim) S.phase += H * 3; }
+  if (S.mamie) { Object.assign(a, allure(S.phase, v, air, S.swim, t)); if (!S.swim) styleMamie(a, v, air, t); if (S.mm.t < COUP[2]) a.body[1] -= geste(S.mm.t, 0) * .3; if (S.swim) S.phase += H * 3; }
   for (const p of parts) { const b = p.b, f = b.velocity; b.force.y -= GRAVITY * p.mass * p.lift * k; p.tq.setFromEuler(eu.set(...a[p.k])).premultiply(p.q0);
     if (p.parent) { const q = p.parent.b, o = q.angularVelocity; aq.copy(q.quaternion).multiply(p.tq); twist(b, aq, p.m, k, o.x * .6, o.y * .6, o.z * .6); f.x += (pl.velocity.x - f.x) * .05 * k; f.y += (pl.velocity.y - f.y) * .05 * k; f.z += (pl.velocity.z - f.z) * .05 * k; continue; }
     aq.setFromAxisAngle(tp.set(0, 1, 0), S.yaw).multiply(p.tq); twist(b, aq, p.m, k, 0, 0, 0); const z = p.p0.z + AV, e = MUSCLE.suivi * k, y = pl.position.y - R + p.p0.y + .015 + Math.abs(Math.cos(S.phase)) * .05 * m;
@@ -1946,11 +2079,143 @@ function muscles() { // une fois par pas de physique, quand le chat est éveill�
   { const q = P.body.b.quaternion; S.flip = !air && 1 - 2 * (q.x * q.x + q.z * q.z) < .3 ? (S.flip || 0) + H : 0; if (S.flip > 1.3) { S.flip = 0; makeDoll(); } }
   if (P.body.b.position.distanceTo(pl.position) > 1.6) makeDoll();       // coincé dans le décor : on le remet sur pied
 }
+// ------------------------------------------------------------------ LE STYLE DE CHACUN : marche, course, attente, saut et deuxième saut, propres à chaque personnage
+// Angles en radians, [avant/arrière, gauche/droite, penché]. Patte : x < 0 = vers l'avant. Corps et tête : x > 0 = nez en bas. Les amis voient tout, ce sont les vraies pièces du corps qui sont envoyées
+const sty = {ph: 0, r: 0, m: 0, id: 0, pose: 0, land: 0, vy: 0, air: false, tour: 1, saut: 0, yaw: 0, ta: 0, y: 0, o: null, h: 0, bas: 0, jeu: 9, vol: 0, fx: 0, mb: 0, rb: 0};
+// L'atterrissage du gros chat : l'écran encaisse un coup lourd vers le bas, puis rebondit en s'éteignant. Seulement pour celui qui joue le gros chat
+const coup = {t: 9, k: 0}, choc = k => { if (coup.t < .5 && coup.k * (1 - 2 * coup.t) > k) return; coup.k = k * (calme ? .35 : 1); coup.t = 0; };
+function secoue(dt) { if (coup.t > .7) return; const u = coup.t += dt, a = coup.k * Math.exp(-5.5 * u) * clamp((.7 - u) / .2, 0, 1), o = Math.sin(u * 34); cam.position.y -= .24 * a * o; cam.rotateX(-.038 * a * o); cam.rotateZ(.036 * a * Math.sin(u * 47 + .6)); }
+const CAD = [[11.5, 13.5], [8.5, 13], [10.5, 12.5], [6.8, 9.2], [12, 14], [13.5, 17]], PALIER = [0, .6, .6, -.15, -.65, -.65, 0, .3];
+const dejaLa = x => x * x * (3 - 2 * x), melange = (a, b, k) => { for (const n in b) a[n] = (a[n] || [0, 0, 0]).map((x, i) => x + (b[n][i] - x) * k); return a; };
+function rythme(v, air, t) { // tout ce qui est commun : cadence, course, virage, réception, attente
+  const K = S.kind, l = LOURD[K], q = sty, f = k => 1 - Math.exp(-k * H), court = clamp((v / l - WALK * 1.12) / (RUN - WALK) / .6, 0, 1); q.mb += (Math.min(1, v / (WALK * l * .75)) - q.mb) * f(22); q.m += (q.mb - q.m) * f(22); q.rb += (court - q.rb) * f(14); q.r += (q.rb - q.r) * f(14);
+  q.ph += H * (q.m > .02 ? (CAD[K][0] + (CAD[K][1] - CAD[K][0]) * q.r) * Math.min(1, .35 + q.m * .65) : 0);
+  let d = S.yaw - q.yaw; q.yaw = S.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)) / H; q.ta += (clamp(d * .07, -.32, .32) * q.m - q.ta) * f(7);
+  if (air && !q.air) q.saut = 0; if (air) { q.saut += H; if (S.jumps === 2 && !q.deux) { q.deux = true; q.tour = 0; if (K === 0 || K === 2) { q.fx = .6; } } } else { if (q.air) { q.land = clamp(-q.vy * .055, 0, .6); if (K === 3 && q.vy < -3) choc(clamp(-q.vy / 8, .5, 1.3)); } q.deux = false; q.tour = 1; } q.air = air; q.vy = pl.velocity.y; q.tour = Math.min(1, q.tour + H / .55); q.land *= 1 - f(K === 3 ? 4.5 : 9); q.fx = Math.max(0, q.fx - H);
+  q.id = q.m < .06 && !air && S.mode !== 'menu' ? q.id + H : 0; q.pose = clamp((q.id - 2.2) / .5, 0, 1); q.y = 0; return q;
+}
+/** Un pas de patte, u : où elle en est (0 à 1). Posée pendant d, elle recule de a à -a ; puis elle revient devant en se levant de l. La vitesse ne saute jamais : elle repart comme elle s'est posée */
+function pas4(u, a, d, l, x = 0, z = 0) { u -= Math.floor(u); if (u < d) return [x, 0, z + a * (1 - 2 * u / d)]; u = (u - d) / (1 - d); const m = -2 * a / d * (1 - d), b = Math.sin(Math.PI * u) ** 2; return [x, l * b, z - a * (1 - 2 * u * u * (3 - 2 * u)) + m * (u * (1 - u) * (1 - 2 * u))]; }
+// k : hauteur du corps en plus. ifL… : où la patte se pose (écart avec sa place normale). wfL… : 1 = posée, 0 = libre (en l'air)
+const NEUTRE = {body: [0, 0, 0], head: [0, 0, 0], fL: [0, 0, 0], fR: [0, 0, 0], rL: [0, 0, 0], rR: [0, 0, 0], t0: [0, 0, 0], t1: [0, 0, 0], t2: [0, 0, 0], rocket: [0, 0, 0], k: [0, 0, 0], ifL: [0, 0, 0], ifR: [0, 0, 0], irL: [0, 0, 0], irR: [0, 0, 0], wfL: [1, 0, 0], wfR: [1, 0, 0], wrL: [1, 0, 0], wrR: [1, 0, 0]};
+// Les chats vont toujours à quatre pattes. pas : longueur du pas ; lev : hauteur de la patte ; trot : 0 = patte après patte, 1 = en diagonale ; rou, lac : balancement du corps ; gal, dos : foulée et dos au galop ; saut : petit envol ; ser : pattes serrées ou écartées ; te : tête basse ; q : la queue
+const ALLURE = [
+  {pas: .12, lev: .05, d: .56, trot: 1, rou: 0, lac: 0, gal: .15, dos: .025, saut: .015, ser: 0, te: 0, q: .1, pen: 0},             // robot : droit, froid, sûr de lui
+  {pas: .13, lev: .05, d: .62, trot: .3, rou: .09, lac: .1, gal: .16, dos: .16, saut: .035, ser: .03, te: .2, q: -.12, pen: .09},   // zombie : une bête, l'avant du corps bas, les épaules qui roulent
+  {pas: .1, lev: .065, d: .6, trot: 0, rou: .016, lac: .035, gal: .15, dos: .08, saut: .04, ser: -.03, te: -.06, q: .16, pen: -.02}, // sorcier : délicat, il pose ses pattes du bout des doigts
+  {pas: .1, lev: .032, d: .7, trot: .1, rou: .1, lac: .04, gal: .14, dos: .06, saut: .008, ser: .025, te: .05, q: .02, pen: 0},      // gros chat : lent et lourd
+  null, {pas: .07, lev: .035, d: .6, trot: .6, rou: .03, lac: .03, gal: .1, dos: .07, saut: .018, ser: .022, te: .04, q: -.06, pen: 0}];   // chaton : petits pas mal assurés
+function styleChat(a, v, air, up, t) {
+  const q = rythme(v, air, t), K = S.kind, A = ALLURE[K], p = q.ph, s = Math.sin(p), c = Math.cos(p), F = p / (2 * Math.PI), f = K === 1 ? F + .11 * Math.sin(p) : F, sin = Math.sin, cos = Math.cos, e = A.ser;
+  // la marche : arrière gauche, avant gauche, arrière droite, avant droite ; le dos ondule et la tête reste calme
+  const W = {body: [.012 * cos(2 * p), A.lac * s, A.rou * s], head: [A.te - .012 * cos(2 * p) + .025 * sin(2 * p + .6), -A.lac * s, -A.rou * s], k: [.006 * cos(2 * p), 0, 0], irL: pas4(f, A.pas, A.d, A.lev, e), ifL: pas4(f + .25 + .25 * A.trot, A.pas, A.d, A.lev, e), irR: pas4(f + .5, A.pas, A.d, A.lev, -e), ifR: pas4(f + .75 + .25 * A.trot, A.pas, A.d, A.lev, -e),
+    t0: [A.q, .16 * sin(p - .8), 0], t1: [0, .18 * sin(p - 1.5), 0], t2: [0, .1 * sin(p - 2.2), 0]};
+  // le galop : l'arrière pousse, l'avant reçoit, le dos se plie et se déplie
+  const g = p - 1.25, C = {body: [-A.dos * cos(g), 0, .3 * A.rou * sin(p * .5)], head: [A.te + .8 * A.dos * cos(g - .25), 0, 0], k: [A.saut * Math.max(0, cos(g - 1.6)), 0, 0], irL: pas4(f, A.gal, .42, .06, e), irR: pas4(f + .1, A.gal, .42, .06, -e), ifL: pas4(f + .5, A.gal, .42, .06, e), ifR: pas4(f + .61, A.gal, .42, .06, -e),
+    t0: [A.q * .5 - .12 + .12 * cos(g - 1), .05 * s, 0], t1: [.1 * cos(g - 1.7), 0, 0], t2: [.06 * cos(g - 2.3), 0, 0]};
+  // à l'arrêt : il respire, regarde autour de lui, sa queue bouge doucement
+  const r = sin(t * 2), I = {body: [.008 * r, 0, .008 * sin(t * .8)], head: [A.te - .012 * r, .3 * sin(t * .5) * sin(t * .23), .03 * sin(t * .7)], k: [.004 * r, 0, 0], t0: [A.q, .22 * sin(t * 1.1), 0], t1: [0, .24 * sin(t * 1.1 - .7), 0], t2: [0, .16 * sin(t * 1.1 - 1.4), .08 * sin(t * 1.1 - 1.4)]};
+  W.body[0] += A.pen; C.body[0] += A.pen * .5; I.body[0] += A.pen;
+  if (K === 0) { // ROBOT : le corps parfaitement droit, la tête immobile ; de temps en temps elle pivote d'un coup sec, sans expression
+    const n = PALIER[Math.floor(t * .45) % 8] * .55; for (const o of [W, C, I]) { o.head = [0, 0, 0]; o.t0 = [0, 0, 0]; o.t1 = [0, 0, 0]; o.t2 = [0, 0, 0]; } W.body = [0, 0, 0]; W.k = [0, 0, 0]; I.body = [0, 0, 0]; I.k = [0, 0, 0]; I.head[1] = n; C.head[0] = A.dos * cos(g); C.t0[0] = -.16; C.t1[0] = -.08;
+  }
+  if (K === 1) { // ZOMBIE : une bête. Pas irréguliers, tête basse qui balaie, et de temps en temps la tête qui craque
+    const cq = t % 7, crac = clamp(cq / .07, 0, 1) * (1 - dejaLa(clamp((cq - .3) / .45, 0, 1)));      // sa tête craque une seule fois, d'un coup sec sur le côté, puis revient
+    // quand il avance : une bête qui traque. Le corps au ras du sol, les épaules qui montent l'une après l'autre, les pattes avant qui se jettent loin devant, une patte arrière qui traîne ; il avance par à-coups et sa tête à la nuque cassée ne lâche pas sa proie des yeux
+    W.ifL = pas4(f + .25, .19, .58, .12, -.02); W.ifR = pas4(f + .75, .19, .58, .12, .02); W.irL = pas4(f, .12, .62, .05, .02); W.irR = pas4(f + .5, .09, .76, .012, -.05, -.05);
+    W.body = [.20 + .045 * sin(2 * p + .4), .20 * s, .20 * s]; W.k = [-.038 + .016 * sin(2 * p), 0, 0]; W.head = [.20 - .06 * sin(2 * p + .1), -.20 * s + .14 * sin(p * .25), .40 * Math.tanh(2.6 * sin(p * .25 + .9)) - .20 * s];      // la tête pend d'un côté, puis bascule de l'autre
+    C.body = [.12 - .2 * cos(g), .1 * sin(p * .5), .1 * sin(p * .5 + .5)]; C.k = [.03 * Math.max(0, cos(g - 1.6)) - .012, 0, 0]; C.head = [.16 + .15 * cos(g - .3), -.1 * sin(p * .5) + .06 * sin(p * 1.5), .36 - .1 * sin(p * .5 + .5)]; C.ifL = pas4(f + .5, .2, .42, .08, -.02); C.ifR = pas4(f + .66, .2, .42, .08, .02); C.irR = pas4(f + .16, .13, .46, .04, -.02);
+    I.body = [A.pen + .02 * sin(t * 2.6), .04 * sin(t * .7), .03 * sin(t * .9)]; I.head = [A.te + .1 + .05 * sin(t * 2.6 - .5), .35 * sin(t * .8), .16 * sin(t * .6)]; I.k = [-.01 + .008 * sin(t * 2.6), 0, 0]; I.irR = [-.02, 0, -.05]; for (const o of [W, C, I]) { o.head[2] -= .62 * crac; o.head[1] += .16 * crac; }
+  }
+  if (K === 2) { I.ifL = [-.035, 0, .035]; I.head = [A.te - .01 * r, .22 * sin(t * .45), .07 * sin(t * .6)]; I.t0 = [A.q, .3 * sin(t * .9), 0]; I.t1 = [.05, .34 * sin(t * .9 - .8), 0]; W.head = [A.te + .01 * sin(2 * p), 0, .02 * s]; }      // SORCIER : port de tête élégant, une patte devant l'autre
+  if (K === 3) { W.k = [-.01 - .014 * cos(2 * p), 0, 0]; W.head = [A.te + .03 * sin(2 * p - .8), 0, -.07 * sin(p - .5)]; C.head[0] += .03; I.body = [.012 * sin(t * 1.3), 0, .015 * sin(t * .5)]; I.k = [.012 * sin(t * 1.3), 0, 0]; I.head = [A.te + .03 * sin(t * 1.3 - .7), .22 * sin(t * .35), 0]; I.t0 = [0, .16 * sin(t * .6), 0]; I.t1 = [0, .16 * sin(t * .6 - .7), 0]; }     // GROS CHAT : grande respiration, tout est lent
+  if (K === 5) { // CHATON : tout petits pas, il se dandine ; à l'arrêt il lève la tête et la penche, tout innocent
+    const n = .17 * sin(t * .8) + .05 * sin(t * .37); W.body = [0, .03 * s, .04 * s]; W.head = [A.te + .05 * sin(2 * p), -.03 * s, -.05 * sin(p - .5)];
+    C.body[2] = .03 * sin(p * .5); C.head = [.02 + .055 * cos(g), .02 * sin(p * .5), -.02 * sin(p * .5)]; I.body = [.008 * r, 0, 0]; I.head = [-.16, -n * .5, n]; I.ifL = [-.02, 0, -.01]; I.ifR = [.02, 0, -.01]; I.t0 = [A.q, .12 * sin(t * 2), 0]; I.t1 = [0, .12 * sin(t * 2 - .7), 0];
+  }
+  const o = q.o = melange(melange({}, {...NEUTRE, ...I}, 1), melange(melange({}, {...NEUTRE, ...W}, 1), {...NEUTRE, ...C}, q.r), q.m); q.vol = C.k[0] * q.r * q.m; for (const n of ['body', 'head', 'fL', 'fR', 'rL', 'rR', 't0', 't1', 't2', 'rocket']) a[n] = o[n];
+  if (air) { // le saut d'un chat : l'avant se lève et l'arrière pousse ; en redescendant, les pattes avant cherchent le sol
+    const h = clamp(up, -1, 1), m = Math.max(0, h), d = Math.max(0, -h); melange(a, {body: [-.32 * m + .2 * d, 0, 0], head: [.2 * m - .2 * d, 0, 0], fL: [-.5 * m - .55 * d - .2, 0, 0], fR: [-.42 * m - .48 * d - .2, 0, 0], rL: [.62 * m + .1 * d + .1, 0, 0], rR: [.55 * m + .02 * d + .1, 0, 0], t0: [A.q + .15 * m - .1 * d, 0, 0], t1: [.1 * d, 0, 0], t2: [0, 0, 0]}, Math.min(1, q.saut / .15));
+    if (K === 0) melange(a, {body: [-.06 * h, 0, 0], head: [.06 * h, 0, 0], fL: [.06, 0, 0], fR: [.06, 0, 0], rL: [-.06, 0, 0], rR: [-.06, 0, 0], t0: [-.1, 0, 0]}, Math.min(1, q.saut / .15));      // robot : droit comme un i, les pattes sous lui
+    if (K === 1 && q.tour < 1) { const g = sin(Math.PI * q.tour); a.body = [a.body[0] - 2 * Math.PI * dejaLa(q.tour), 0, 0]; a.fL[0] -= .5 * g; a.fR[0] -= .5 * g; a.rL[0] -= .9 * g; a.rR[0] -= .9 * g; a.head[0] -= .25 * g; }      // zombie : salto arrière, les pattes ramenées
+    if (K === 2) { a.fL[2] = -.06; a.fR[2] = .06; a.body[0] *= .7; }
+    if (K === 3) { a.body[0] *= .5; for (const n of ['fL', 'fR', 'rL', 'rR']) a[n][0] *= .55; }
+    if (K === 5) for (const n of ['fL', 'fR', 'rL', 'rR']) a[n][0] *= .8;
+    o.k = [0, 0, 0]; q.vol = 0; for (const n of ['fL', 'fR', 'rL', 'rR']) o['w' + n] = [0, 0, 0];
+  } else { // il se penche dans les virages, et il plie un peu en retombant
+    a.body[2] -= q.ta * (K === 0 ? .15 : .5); a.head[1] += q.ta * (K === 0 ? .3 : 1); a.t0[1] -= q.ta; o.k[0] -= Math.min(K === 3 ? .075 : .05, q.land * (K === 3 ? .19 : .12)); a.head[0] += q.land * (K === 0 ? 0 : K === 3 ? .5 : .25);
+  }
+}
+/** Pose la patte p là où l'animation le demande : elle tourne autour de son épaule (ou de sa hanche), sans s'étirer ni se décoller. p.lv : l'épaule remonte à peine quand la patte se lève (2,5 cm au plus, caché dans le corps) */
+const ikH = V(), ikD = V(), ikR = V(), ikQ = new T.Quaternion(), ikB = new T.Quaternion(), ikE = new T.Euler(), LVM = .025;
+function patteAuSol(p, corps, corp0) {
+  const o = sty.o; p.pt = clamp((p.pt || 0) + clamp(o['w' + p.k][0] - (p.pt || 0), -H / .16, H / .16), 0, 1); const w = p.pw = dejaLa(p.pt); p.nl.copy(p.nv); if (w <= 0) { p.lv = p.lb = 0; return; }
+  const [x, y, z] = p.shapes[1], i = o['i' + p.k], L = Math.hypot(y, z), M = L * .95, doux2 = d => Math.asin(.94 * Math.tanh(d / M));
+  ikH.copy(p.p0).applyQuaternion(corps.nq).add(corps.nn); ikE.set(-doux2(corp0.z + AV + p.p0.z + i[2] - ikH.z), 0, doux2(p.p0.x + i[0] - ikH.x)); ikQ.setFromEuler(ikE); ikD.set(x, y, z).applyQuaternion(ikQ);
+  const an = Math.min(1.2, Math.abs(ikE.x)), pied = ikH.y + ikD.y - (S.fat ? .09 : .06) * Math.sin(an), sol = corp0.y + p.p0.y + y; sty.jeu = Math.min(sty.jeu, pied + (p.lv || 0) - sol);
+  ikQ.premultiply(ikB.copy(corps.nq).invert()); p.nl.slerp(ikQ, w); const d = sol + i[1] - pied, l = d > 0 ? LVM * (1 - Math.exp(-d / LVM)) : 0; p.lb = (p.lb || 0) + (l * w - (p.lb || 0)) * (1 - Math.exp(-40 * H)); p.lv = (p.lv || 0) + (p.lb - (p.lv || 0)) * (1 - Math.exp(-40 * H));
+}
+/** La mamie : pas lourds et décidés, le corps en avant ; elle court les bras en l'air ; à l'arrêt, elle tape du pied et brandit le poing */
+function styleMamie(a, v, air, t) {
+  const q = rythme(v, air, t), p = S.phase, s = Math.sin(p), c = Math.cos(p), m = q.m, r = q.r, i = q.pose, col = i * (Math.sin(t * 1.05) > .1 ? 1 : 0), g = Math.sin(t * 15);
+  a.body = [(.09 + .13 * r) * m + .02 * Math.sin(t * 1.8) * (1 - m), .13 * s * m, (.1 + .06 * r) * s * m - q.ta]; a.head = [(-.05 - .12 * r) * m + .05 * i, -.12 * s * m + q.ta + .22 * i * Math.sin(t * 3.1), -.1 * s * m + .05 * g * col]; for (const k of ['aL', 'aR']) a[k][0] *= 1 + .5 * m * (1 - r);
+  if (col) a.aL = [-2.15 + .28 * g, 0, .35]; if (!air) { a.lR[0] -= .32 * i * Math.max(0, Math.sin(t * 9)); a.lL[0] -= q.land * .8; a.lR[0] += q.land * .8; } else { const k = Math.sin(t * 22) * .5; a.body[0] = -.12; a.aL[0] += k; a.aR[0] -= k; } q.y = .025 * Math.abs(c) * m * (1 + r);
+}
+/** Par ses propres yeux, le salto du zombie ne passe pas devant la vue */
+function styleYeux() {
+  
+  if (headless && S.kind === 1 && !S.doll && sty.tour < 1) P.body.node.position.y -= 1.2 * Math.min(1, 6 * sty.tour, 6 * (1 - sty.tour));
+}
+// Les effets que tout le monde voit : 1 = du feu sous les quatre pattes du robot, 2 = la lueur mauve de vitesse du sorcier. Le numéro part avec les articulations
+const FX = [], fxA = V(), fxB = V(), feuxG = (() => { const a = new T.ConeGeometry(.085, .4, 9).rotateX(Math.PI).translate(0, -.2, 0), b = new T.ConeGeometry(.045, .24, 8).rotateX(Math.PI).translate(0, -.12, 0); return () => { const g = new T.Group(); g.add(new T.Mesh(a, new T.MeshBasicMaterial({color: 0xff8a1a, transparent: true, opacity: .85})), new T.Mesh(b, new T.MeshBasicMaterial({color: 0xfff2b8}))); g.visible = false; scene.add(g); return g; }; })();
+const monFx = () => !net.n || S.doll || S.mode !== 'play' ? 0 : S.kind === 0 ? sty.fx > 0 && !S.grounded ? 1 : 0 : S.kind === 2 && !S.swim && !S.bm && (sty.fx > 0 || Math.hypot(pl.velocity.x, pl.velocity.z) > 5.8) ? 2 : 0;
+// La lueur du sorcier : pas une forme, une brume mauve toute floue. Des halos très doux, sans bord, qui se fondent les uns dans les autres, grandissent et disparaissent
+const BRN = 30, BRV = .75, brT = () => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); for (let i = 0; i <= 12; i++) { const r = i / 12; g.addColorStop(r, `rgba(${Math.round(176 - 30 * r)},${Math.round(46 - 26 * r)},255,${(.9 * (Math.exp(-4.2 * r * r) - Math.exp(-4.2)) / (1 - Math.exp(-4.2))).toFixed(3)})`); } x.fillStyle = g; x.fillRect(0, 0, 64, 64); const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; return t; }; let brTex = null, brGeo = null;
+function brume() {
+  brTex = brTex || brT(); brGeo = brGeo || new T.PlaneGeometry(2, 2); const mk = () => { const m = new T.Mesh(brGeo, new T.MeshBasicMaterial({map: brTex, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false})); m.material.userData.fondu = m.userData.brume = true; m.visible = false; m.renderOrder = 2; scene.add(m); return m; };
+  const L = Array.from({length: BRN}, () => ({m: mk(), t: 9, r: 1, vy: 0})), au = mk(), der = V(0, -99, 0); let n = 0, k = 0;
+  return (on, x, y, z, dt, moi) => {
+    k += ((on ? 1 : 0) - k) * (1 - Math.exp(-7 * dt)); const c = fxB.set(x, y + .4, z), d = der.distanceTo(c);
+    if (d > 4) der.copy(c); else if (on && dt) for (let i = Math.min(8, Math.floor(d / .17)); i > 0; i--) { der.lerp(c, .17 / Math.max(.17, der.distanceTo(c))); const o = L[n++ % BRN]; o.t = 0; o.r = .7 + Math.random() * .7; o.vy = .1 + Math.random() * .22; o.m.position.set(der.x + (Math.random() - .5) * .34, der.y + (Math.random() - .5) * .3, der.z + (Math.random() - .5) * .34); }
+    for (const o of L) { o.t += dt; const u = o.t / BRV; o.m.visible = u < 1; if (u >= 1) continue; o.m.position.y += o.vy * dt; o.m.scale.setScalar(o.r * (.42 + .42 * u)); o.m.quaternion.copy(cam.quaternion); o.m.material.opacity = .4 * k * (1 - u) * Math.sqrt(1 - u) * clamp((o.m.position.distanceTo(cam.position) - .5) / .8, 0, 1); }
+    au.visible = k > .03 && (!moi || S.third); if (au.visible) { fxA.subVectors(c, cam.position).normalize(); au.position.copy(c).addScaledVector(fxA, .35); au.position.y += .16; au.quaternion.copy(cam.quaternion); au.scale.setScalar(.85); au.material.opacity = .62 * k; }      // le halo autour de lui
+  };
+}
+/** n : 0 à 3 un ami, 4 moi. code : l'effet. pattes : ses quatre pattes. x, y, z : ses pieds */
+function drawFx(n, code, pattes, x, y, z, dt) {
+  const q = FX[n] || (FX[n] = {br: null, feu: null, e: 0}); q.e += ((code === 1 ? 1 : 0) - q.e) * (1 - Math.exp(-(code === 1 ? 30 : 12) * dt));
+  if (q.e > .04 && code === 1 || q.feu && q.feu[0].visible) { q.feu = q.feu || [0, 1, 2, 3].map(feuxG); q.feu.forEach((g, i) => { g.visible = q.e > .04; if (!g.visible) return; const p = pattes[i], f = i % 2 === 0 ? 1 : -1; p.updateWorldMatrix(true, false); p.localToWorld(fxA.set(0, -.25, i < 2 ? .07 : -.11)); g.position.copy(fxA); const k = q.e * (.8 + Math.random() * .5); g.scale.set(q.e * (.9 + Math.random() * .25), k, q.e * (.9 + Math.random() * .25)); if (dt && code === 1 && Math.random() < dt * 14) ember(fxB.copy(fxA).clone(), V((Math.random() - .5) * 1.2, -2.2 - Math.random() * 1.5, (Math.random() - .5) * 1.2), .06 + Math.random() * .06, .28, Math.random() < .5 ? 0xffc21a : 0xff6a1a); }); }
+  if (code === 2 && !q.br) q.br = brume(); if (q.br) q.br(code === 2, x, y, z, dt, n === 4);
+}
+function fxAmi(c, dt) { const m = mateAt(c.slot); const on = Co.play && m && m.in && c.g.visible && !m.doll && m.z !== 4 && !!m.corps; if (on || FX[c.slot]) drawFx(c.slot, on ? m.fx || 0 : 0, c.legs.map(l => l.e), c.g.position.x, c.g.position.y, c.g.position.z, dt); }
+const fxMoi = dt => { if (P.fL || FX[4]) drawFx(4, monFx(), chatP ? ['fL', 'fR', 'rL', 'rR'].map(k => chatP[k].node) : ['fL', 'fR', 'rL', 'rR'].map(k => P[k].node), pos.x, pos.y - R, pos.z, dt); };
+/** Marche nette. Debout, chaque pièce est posée exactement sur l'animation, les pattes au sol, au lieu d'être tirée par des muscles mous. net.n : 0 = mou, 1 = net (passage en douceur). Reste mou : projeté en l'air (jusqu'au sol), longue chute, nage, balai, et le temps de se relever */
+const net = {n: 0, vole: false, sol: 0, dy: 0, tan: 0, rou: 0, bas: 0, qui: null, mur: 0}, nR = new T.Quaternion(), nT = new T.Quaternion(), nP = V(), nO = V(), nA = V(), nB = V();
+function netPose(repos) { // la pose voulue, corps à l'origine ; renvoie la hauteur du point le plus bas des pattes
+  let bas = 9; for (const p of parts) { p.nq = p.nq || new T.Quaternion(); p.nc = p.nc || V(); p.nn = p.nn || V(); if (!repos && !S.mamie && /^[fr][LR]$/.test(p.k)) patteAuSol(p, p.parent, p.parent.p0); const l = repos ? p.q0 : p.nl; if (p.parent) { p.nq.copy(p.parent.nq).multiply(l); p.nn.copy(p.p0).applyQuaternion(p.parent.nq).add(p.parent.nn); if (!repos && p.lv && !S.mamie) p.nn.y += p.lv; } else { p.nq.copy(l); p.nn.set(0, p.p0.y + (repos || S.mamie ? 0 : sty.h - sty.bas), p.p0.z + AV); }
+    p.nc.copy(p.com).applyQuaternion(p.nq).add(p.nn); if (p.k[1] === 'L' || p.k[1] === 'R') for (const [x, y, z, r] of p.shapes) bas = Math.min(bas, nP.set(x, y, z).applyQuaternion(p.nq).add(p.nn).y - r); }
+  return bas;
+}
+function netStep() {
+  if (!parts.length || S.doll) { net.n = 0; return; } const v = pl.velocity, air = !S.grounded && S.coyote < 0; if (S.glide > 0) net.vole = true; else if (!air) net.vole = false;
+  const on = S.str >= 1 && !net.vole && !S.swim && !S.bm && !S.rise && !(air && v.y < -13); if (!on) { net.n = 0; return; }
+  if (net.qui !== parts[0]) { net.qui = parts[0]; net.bas = netPose(true); net.n = 0; } const e = 1 - Math.exp(-26 * H);
+  if (!net.n) for (const p of parts) { p.nl = p.nl || new T.Quaternion(); p.nl.copy(p.b.quaternion); if (p.parent) p.nl.premultiply(nT.copy(p.parent.b.quaternion).invert()); else p.nl.premultiply(nT.setFromAxisAngle(nA.set(0, 1, 0), -S.yaw)); (p.nv = p.nv || new T.Quaternion()).copy(p.nl); if (!p.parent) sty.h = clamp(p.b.position.y - pl.position.y + R - p.p0.y, -.1, .3); p.pt = p.pw = p.lv = p.lb = 0; (p.ns = p.ns || new T.Quaternion()).copy(p.nv); }
+  net.n = Math.min(1, net.n + H / .22); for (const p of parts) { if (S.mamie) p.nv.slerp(p.tq, e); else { const e2 = 1 - Math.exp(-(S.kind === 1 && sty.tour < 1 ? 60 : 34) * H); p.ns.slerp(p.tq, e2); p.nv.slerp(p.ns, e2); } p.nl.copy(p.nv); } if (!S.mamie) { sty.h += (sty.o.k[0] - sty.h) * e; if (sty.jeu < 9) sty.bas = clamp(sty.bas + clamp(sty.jeu - sty.vol, -.04, .04) * .45, -.045, .07); else sty.bas *= 1 - e * .4; sty.jeu = 9; } const bas = netPose(false), sol = S.grounded && !S.monte; net.sol += ((sol ? 1 : 0) - net.sol) * (1 - Math.exp(-18 * H)); const dy = S.mamie ? (net.bas - bas + sty.y) * net.sol : 0;
+  // sur une pente, le chat se penche avec le terrain ; devant un mur, il recule un peu pour ne pas y enfoncer la tête
+  const x = pl.position.x, z = pl.position.z, y0 = pl.position.y - R, sy = Math.sin(S.yaw), cy = Math.cos(S.yaw), gy = ground(x, z), ter = sol && !S.mamie && Math.abs(y0 - gy) < .2; let ta = 0, ro = 0;
+  if (ter) { ta = clamp(Math.atan2(ground(x - sy * .3, z - cy * .3) - ground(x + sy * .3, z + cy * .3), .6), -.7, .7); ro = clamp(Math.atan2(ground(x + cy * .2, z - sy * .2) - ground(x - cy * .2, z + sy * .2), .4), -.5, .5); }
+  const f = 1 - Math.exp(-12 * H); net.tan += (ta - net.tan) * f; net.rou += (ro - net.rou) * f; net.dy += ((ter ? clamp(gy - y0, -.2, .2) : 0) - net.dy) * f;
+  if (!S.mamie && air) net.bal = Math.max(0, gy + .09 - y0 - bas); else net.bal = (net.bal || 0) * (1 - f); let mur = 0; if (!S.mamie && !S.monte && P.head) { const h = P.head, l = h.nc.z + .2; nA.set(x, y0 + h.nc.y, z); nB.set(x + sy * l, nA.y, z + cy * l); if (solid(nA, nB)) mur = Math.min(.5, l - Math.hypot(ray.hitPointWorld.x - x, ray.hitPointWorld.z - z)); } net.mur += (mur - net.mur) * (1 - Math.exp(-22 * H));
+  nR.setFromAxisAngle(nA.set(0, 1, 0), S.yaw).multiply(nT.setFromEuler(eu.set(net.tan, 0, net.rou))); nO.set(x - sy * net.mur, y0 + net.dy, z - cy * net.mur); const n = net.n * net.n * (3 - 2 * net.n);
+  for (const p of parts) { const b = p.b; nT.copy(nR).multiply(p.nq); nP.copy(p.nc); nP.y += dy + (S.mamie ? 0 : net.bal || 0); nP.applyQuaternion(nR).add(nO); if (n < 1) { nP.lerp(nA.copy(b.position), 1 - n); nT.slerp(er.copy(b.quaternion), 1 - n); }
+    b.position.set(nP.x, nP.y, nP.z); b.quaternion.set(nT.x, nT.y, nT.z, nT.w); if (n >= 1) { b.velocity.copy(v); b.angularVelocity.setZero(); } }
+}
 function ragdoll(vel, manual = false, punched = false, quiet = false) { // assommé : plus aucun muscle
   if (S.doll || S.rise || S.cap || S.crepe || S.fig || S.mode === 'menu') return; if (S.sco) { if (S.sco.tor) taureau.lache(); else ejecte(); } if (vel && S.mamie) vel.multiplyScalar(.62); if (S.ball) { if (S.mode === 'play') { if (vel) { pl.velocity.set(vel.x * 1.15, Math.max(vel.y, 4), vel.z * 1.15); S.ball.on = false; S.safe = Math.max(S.safe, .7); S.shake = .6; sound('punch'); } return; } deroule(true); } if (S.bm) dropBroom(); S.manual = manual; S.dolls++; const v0 = vel || V().copy(pl.velocity); for (const p of parts) p.b.velocity.copy(cv(v0));
   const side = V(v0.z, 0, -v0.x), sp = clamp(v0.length() * .65, 1.8, 6); if (side.lengthSq() < .01) side.set(Math.cos(S.yaw), 0, .4); side.normalize();
   const roll = (S.dolls % 2 ? 1 : -1) * (2.2 + Math.random() * 1.6) * (S.mamie ? .5 : 1); P.body.b.angularVelocity.set(side.x * sp + Math.sin(S.yaw) * roll, roll * .4, side.z * sp + Math.cos(S.yaw) * roll); P.head.b.angularVelocity.set(side.x * sp * .6, 0, side.z * sp * .6);
-  pl.collisionResponse = false; pl.type = C.Body.KINEMATIC; pl.velocity.setZero(); grip.friction = .5; S.doll = {t: 0, still: 0}; if (quiet) return; sound(punched ? 'punch' : 'hit'); say(L(manual ? 'limp' : punched ? 'paf' : 'ouch'), manual ? 2.4 : 1); if (punched) behead(v0);
+  pl.collisionResponse = false; pl.type = C.Body.KINEMATIC; pl.velocity.setZero(); grip.friction = .5; S.doll = {t: 0, still: 0}; net.n = 0; if (quiet) return; sound(punched ? 'punch' : 'hit'); say(L(manual ? 'limp' : punched ? 'paf' : 'ouch'), manual ? 2.4 : 1); if (punched) behead(v0);
 }
 function culbute(v) { const l = Math.hypot(v.x, v.z) || 1, k = S.mamie ? 6 : 11, x = v.z / l * k, z = -v.x / l * k; for (const q of parts) { const w = q.b.angularVelocity; w.set(x + (Math.random() - .5) * 9, (Math.random() - .5) * 9, z + (Math.random() - .5) * 9); } }
 function wake() { S.doll = null; pl.type = C.Body.DYNAMIC; pl.collisionResponse = true; pl.updateMassProperties(); grip.friction = .06; }
@@ -2230,7 +2495,7 @@ function step() {
     pl.velocity.y += (vy - pl.velocity.y) * (1 - Math.exp(-6 * H)) - GRAVITY * H;
     if (S.jbuf > 0 && active) { S.jbuf = 0; if (up < .35) { pl.velocity.y = JUMP * .85; S.out = .35; S.swim = false; S.jumps = 1; sound('splash', 2); } else pl.velocity.y = 4.5; } }
   else if (S.jbuf > 0 && active) { if (S.coyote > 0) { pl.velocity.y = JUMP; S.coyote = S.jbuf = 0; S.jumps = 1; S.grounded = false; sound('jump'); } else if (S.jumps < 2) { pl.velocity.y = JUMP * .9; S.jumps = 2; S.jbuf = 0; sound('jump'); } }
-  if (S.bm) { S.monte = false; rideStep(); } else { steep(pl); if (active) { const avant = S.monte; grimpe(); if (!S.monte) ech.grimpe(avant); } else S.monte = false; } riseStep(); S.vy = pl.velocity.y; muscles(); world.step(H); const p = pl.position; S.ter = land(pl, R, S.ter && !S.swim); S.lily = lilyLand(); if (S.bm) { rideAfter(); if (S.doll) return; }
+  if (S.bm) { S.monte = false; rideStep(); } else { steep(pl); if (active) { const avant = S.monte; grimpe(); if (!S.monte) ech.grimpe(avant); } else S.monte = false; } riseStep(); S.vy = pl.velocity.y; muscles(); world.step(H); const p = pl.position; S.ter = land(pl, R, S.ter && !S.swim); S.lily = lilyLand(); if (S.bm) { rideAfter(); if (S.doll) return; } netStep();
   if (S.mode === 'play') snack();
 }
 function snack() { // les poissons à croquer
@@ -2250,13 +2515,8 @@ const BLAST = 3, FLY = 8;                    // rayon de l'explosion, vitesse de
 let rkMesh, rkFlame;
 function setupRocket() {
   // fusée en vol : modèle propre, bien droit, nez vers +z, mêmes formes et couleurs que celle de la queue
-  const MT = {}; P.rocket.node.traverse(o => { if (o.isMesh && /^Rocket/.test(o.name)) MT[o.name.split('_')[1]] = o.material; });
-  rkMesh = new T.Group(); const add = (g, m) => { const o = new T.Mesh(g, m); o.castShadow = true; rkMesh.add(o); return o; }, turn = pts => new T.LatheGeometry(pts.map(q => new T.Vector2(...q)), 36).rotateX(Math.PI / 2);
-  const nose = [[.098, .262]]; for (let i = 0; i <= 10; i++) { const u = i / 10 * Math.PI / 2; nose.push([.098 * Math.cos(u), .268 + .125 * Math.sin(u)]); }
-  add(turn([[0, -.262], [.082, -.262], [.092, -.25], [.122, -.2], [.146, -.12], [.156, -.02], [.156, .06], [.148, .13], [.132, .19]]), MT.Body); add(turn([[.13, .186], [.136, .192], [.13, .215], [.115, .242], [.101, .264], [.094, .266]]), MT.Ring); add(turn(nose), MT.Nose); add(turn([[0, -.255], [.06, -.258], [.075, -.31], [.062, -.31], [.05, -.27], [0, -.27]]), M.dark);
-  const sh = new T.Shape(); sh.moveTo(.1, .1); sh.quadraticCurveTo(.2, .04, .27, -.13); sh.quadraticCurveTo(.285, -.2, .25, -.29); sh.quadraticCurveTo(.2, -.24, .09, -.21); sh.lineTo(.1, .1); const fin = new T.ExtrudeGeometry(sh, {depth: .022, bevelEnabled: true, bevelSize: .01, bevelThickness: .01, bevelSegments: 2, curveSegments: 8}).translate(0, 0, -.011).rotateX(Math.PI / 2);
-  for (let i = 0; i < 3; i++) add(fin, MT.Fin).rotation.z = Math.PI * (1 / 6 + i * 2 / 3);
-  rkFlame = new T.Group(); const fl = P.rocket.node.children.filter(o => !/Rocket/.test(o.name)); for (const o of (fl.length === 1 && fl[0].children.length ? fl[0].children : fl)) { const m = o.clone(true); m.visible = true; rkFlame.add(m); } rkFlame.position.set(0, -.127, .06); rkMesh.add(rkFlame); rkMesh.visible = false; scene.add(rkMesh);
+  rkMesh = new T.Group(); rkMesh.add(robot2.vol());
+  rkFlame = new T.Group(); const fl = P.rocket.node.children.filter(o => !/Rocket|^R2_/.test(o.name)); for (const o of fl) { const m = o.clone(true); m.visible = true; rkFlame.add(m); } rkFlame.position.set(0, -.127, .06); rkMesh.add(rkFlame); rkMesh.visible = false; scene.add(rkMesh);
   scene.add(cam);
 }
 /** Où est la fusée accrochée à la queue, et vers où pointe son nez */
@@ -3875,7 +4135,7 @@ function draw(dt, a) {
   const t = S.clock; pos.copy(prev).lerp(pl.position, a); CAVE.voit(S.rk ? S.rk.p : S.spec !== null && mateAt(S.spec)?.cat ? mateAt(S.spec).cat.g.position : pos);
   for (const k of tracked) { k.obj.position.copy(k.p).lerp(k.body.position, a); if (k.spin) k.spin(t); else k.obj.quaternion.copy(k.q).slerp(q3.copy(k.body.quaternion), a); }
   for (const c of corpses) if (c.t > 2.9) for (const q of c.list) q.o.scale.setScalar(Math.max(.01, 1 - (c.t - 2.9) * 2));
-  grand(); poseDoll(a); if (S.mamie) tient(moiM, S.mm.arme, S.mm.t, view.pitch, !!S.doll); drawCap(t); drawMoiScoot(t); taureau.drawMonture(t, dt); drawCrepe(); drawFig(t); if (S.rise) sortMoi(a, dt); leurre.draw(dt, t); drawBroom(dt); drawBall(dt, a); if (habit(S.kind)) suit[habit(S.kind)].bones.forEach((b, i) => b.quaternion.copy(suit.from[i].quaternion)); drawTombs(dt); petit(a); P.rocket.node.visible = !(S.rk || S.shot || S.reload > .3 || S.crepe) && !S.kind;
+  grand(); poseDoll(a); styleYeux(); if (S.mamie) tient(moiM, S.mm.arme, S.mm.t, view.pitch, !!S.doll); drawCap(t); drawMoiScoot(t); taureau.drawMonture(t, dt); drawCrepe(); drawFig(t); if (S.rise) sortMoi(a, dt); leurre.draw(dt, t); drawBroom(dt); drawBall(dt, a); if (habit(S.kind)) suit[habit(S.kind)].bones.forEach((b, i) => b.quaternion.copy(suit.from[i].quaternion)); drawTombs(dt); petit(a); P.rocket.node.visible = !(S.rk || S.shot || S.reload > .3 || S.crepe) && !S.kind;
   const bl = t % 3.7 < .12 || S.doll ? (S.doll ? .35 : .1) : 1; for (const e of eyes) e.scale.y = bl;
   for (const m of fire0) if (m.visible) { m.life -= dt; const u = Math.max(0, m.life / m.max); m.position.addScaledVector(m.v, dt); m.v.multiplyScalar(1 - 3 * dt); m.scale.setScalar(m.size * (1.25 - u * .8)); m.material.opacity = Math.min(1, u * 1.6); m.visible = m.life > 0; }
   for (const m of conf) if (m.visible) { m.v.y -= 5 * dt; m.v.multiplyScalar(1 - .9 * dt); m.position.addScaledVector(m.v, dt); m.rotation.x += dt * 6; m.rotation.y += dt * 4; if (m.position.y < ground(m.position.x, m.position.z)) m.visible = false; }
@@ -3922,7 +4182,7 @@ function draw(dt, a) {
   else { const v = Math.hypot(pl.velocity.x, pl.velocity.z), m = S.grounded ? Math.min(1, v / WALK) : 0; bob += dt * (2 + v * 1.5); const dn = clamp((-view.pitch - .25) / .6, 0, 1), sd = dn * dn * (3 - 2 * dn); cam.position.set(pos.x + Math.sin(view.yaw) * EYES[0] * sd, pos.y - R + haut() + EYES[1] * sd + Math.abs(Math.sin(bob)) * .05 * m, pos.z + Math.cos(view.yaw) * EYES[0] * sd); cam.lookAt(cam.position.clone().add(dir(view.yaw, view.pitch))); cam.rotateZ(Math.sin(bob) * .012 * m - inp.x * .015); }
   if (S.mode !== 'menu') { const f = S.spec !== null && mateAt(S.spec)?.cat ? mateAt(S.spec).cat.g.position : S.doll ? (S.doll.lost ? P.head : P.body).b.position : pl.position, c = cam.position, dehors = S.rk ? 0 : clamp((-HALF + 1 - f.x) / 2, 0, 1);      // jamais dans la forêt du bord, sauf quand le chat est sorti sur la route
     if (CAVE.s) { if (!S.rk || S.third) CAVE.cam(c, S.rk ? S.rk.p : f); } else { c.x = clamp(c.x, -EDGE - dehors * 12, EDGE); c.z = clamp(c.z, -EDGE, EDGE + (FERME.dehors(f.x, f.z) ? clamp((f.z - HALF + 1) / 2, 0, 1) * 20 : 0)); } if (!S.rk && c.x < -70) { const x0 = c.x, cote = f.x < -74.5 ? -.12 : .12; for (let i = 0; i < 16 && dansFeuille(c); i++) c.x += cote; if (dansFeuille(c)) { c.x = x0; for (let i = 0; i < 14 && dansFeuille(c); i++) c.lerp(want.set(f.x, f.y + .6, f.z), .18); } c.y = Math.max(c.y, ground(c.x, c.z) + .25); } }
-  if (sh) { cam.position.add(V((Math.random() - .5) * .25 * sh, (Math.random() - .5) * .25 * sh, 0)); cam.rotateZ((Math.random() - .5) * .05 * sh); }
+  secoue(dt); if (sh) { cam.position.add(V((Math.random() - .5) * .25 * sh, (Math.random() - .5) * .25 * sh, 0)); cam.rotateZ((Math.random() - .5) * .05 * sh); }
   if (cam.aspect < .8) fov += 12; if (Math.abs(cam.fov - fov) > .1) { cam.fov += (fov - cam.fov) * (dt ? 1 - Math.exp(-12 * dt) : 1); cam.updateProjectionMatrix(); }
   drawCoeurs(dt, t); drawTresor(dt, t); drawScoot(dt, t); if (!r) { engine(scoot.g.visible && laMamie()?.mm.e === 2 ? {t: .25 + Math.abs(scoot.v) / 20, roll: scoot.st, vol: S.mamie && S.sco ? .5 : clamp(.8 - scoot.g.position.distanceTo(cam.position) / 55, 0, .6)} : null); lockOn = 0; } const ck = inCock; if (ck) moveRings(t, r); document.body.classList.toggle('rk', ck); $('aim').classList.toggle('hide', !(S.mode === 'play' && !r && !S.shot && !S.doll && !S.rise && !S.bm && !S.ball && !S.cap && !S.sco && !S.crepe && !S.fig));
   want.copy(S.shot ? S.shot.at : r ? r.p : S.spec !== null && mateAt(S.spec)?.cat ? mateAt(S.spec).cat.g.position : pos); want.x = Math.round(want.x); want.z = Math.round(want.z); want.y = Math.round(ground(want.x, want.z)); sun.target.position.copy(want); sun.position.copy(want).add(V(-18, 34, -14));
@@ -3931,11 +4191,11 @@ function draw(dt, a) {
   if (dt && uw && Math.random() < dt * 7) ember(cam.position.clone().add(dir(view.yaw + Math.random() - .5, view.pitch - .3)), V(0, 1.2, 0), .025, .9, 0xe8fbff);
   if (S.swim && !r && S.mode === 'play' && dt && Math.hypot(pl.velocity.x, pl.velocity.z) > 1) { stroke += dt; if (stroke > .75) { stroke = 0; if (!uw) sound('splash', .8); } }
   if (r || first || S.doll?.lost) for (const m of fire0) if (m.visible && m.position.distanceTo(cam.position) < (r ? 1.15 : .6) + m.scale.x) { m.visible = false; m.life = 0; }   // pas de fumée collée à la caméra
-  for (const c of cats) if (c) { queueRepos(c, t); drawMate(c, dt, t); queueCopie(c); amiGrimpe(c); }
+  for (const c of cats) if (c) { queueRepos(c, t); drawMate(c, dt, t); queueCopie(c); amiGrimpe(c); fxAmi(c, dt); }
   trail(Co.slot, PATTE[S.kind], pos.x, pos.y - R, pos.z, S.yaw, S.mode === 'play' && !S.cap && !S.witch && !S.ball && !S.sco && !S.crepe && !S.fig && S.grounded && !S.lily && !S.swim && !S.doll && !S.rise); fadePaws(dt);
   { const v = S.mode === 'play' ? Math.round(S.sta * 200) / 2 : -1; if (v !== staV || S.tired !== staT) { staV = v; staT = S.tired; $('sta').classList.toggle('hide', v < 0); $('sta').classList.toggle('vide', S.tired); $('sta').lastElementChild.firstElementChild.style.width = v + '%'; $('sta').setAttribute('aria-valuenow', Math.round(Math.max(0, v))); } }
   $('aim').classList.toggle('wait', S.mamie ? !S.mm.arme || S.mm.tenu >= 0 : S.zombie ? !(S.ghost && S.canPut) : S.fat ? S.bouR > 0 : S.kind === 5 ? S.calR > 0 || inAir() : S.witch ? S.bmc > 0 || inAir() : S.reload > .3 || inAir());
-  drawTraine(maTraine, tp.set(pos.x, pos.y - R + BR * .8, pos.z), Math.hypot(pl.velocity.x, pl.velocity.z), !!S.ball, dt); drawVit(dt); sky.position.copy(cam.position); fond.position.copy(cam.position); eau.draw(dt, S.doll ? null : pos); drawLilies(); cabane.draw(dt); grotte.draw(dt); maison.draw(); jardin.draw(); ferme.draw(); decor.draw(); camp.draw(); peche.draw(dt, t); ile.draw(dt, t); pommier.draw(); chevaux.draw(dt); ech.draw(dt, t); poules.draw(dt); taureau.draw(t, dt); butin.draw(dt, t); trappe.draw(dt, t); parkour.draw(dt, t); brise.draw(dt); oeufs.draw(dt, t); cages.draw(dt); jardin.voiture.draw(dt); if (S.mode === 'play' || S.mode === 'out') { const s = fmt(S.time); if ($('time').textContent !== s) $('time').textContent = s; } if (ren.soft) blobShadow(); cam.updateMatrixWorld(); markFoes(); bouches(dt); markMate(); ren.render(scene, cam);
+  fxMoi(dt); drawTraine(maTraine, tp.set(pos.x, pos.y - R + BR * .8, pos.z), Math.hypot(pl.velocity.x, pl.velocity.z), !!S.ball, dt); drawVit(dt); sky.position.copy(cam.position); fond.position.copy(cam.position); eau.draw(dt, S.doll ? null : pos); drawLilies(); cabane.draw(dt); grotte.draw(dt); maison.draw(); jardin.draw(); ferme.draw(); decor.draw(); camp.draw(); peche.draw(dt, t); ile.draw(dt, t); pommier.draw(); chevaux.draw(dt); ech.draw(dt, t); poules.draw(dt); taureau.draw(t, dt); butin.draw(dt, t); trappe.draw(dt, t); parkour.draw(dt, t); brise.draw(dt); oeufs.draw(dt, t); cages.draw(dt); jardin.voiture.draw(dt); if (S.mode === 'play' || S.mode === 'out') { const s = fmt(S.time); if ($('time').textContent !== s) $('time').textContent = s; } if (ren.soft) blobShadow(); cam.updateMatrixWorld(); markFoes(); bouches(dt); markMate(); ren.render(scene, cam);
 }
 
 // ------------------------------------------------------------------ INTERFACE ET COMMANDES
@@ -4017,7 +4277,7 @@ const cine = (() => {
       const F = (a, k) => { const b = new T.Float32BufferAttribute(a.length ? a : [0], k); return b; }; q.setAttribute('position', F(p, 3)); q.setAttribute('normal', F(o, 3)); q.setAttribute('color', F(c, 3)); q.setIndex(ix.BYTES_PER_ELEMENT === 4 ? Object.assign(new T.Uint16BufferAttribute([0], 1), {array: ix, count: ix.length}) : new T.Uint16BufferAttribute(ix, 1));
       if (m.u !== undefined) { const U = new Int16Array(B, m.u, nv * 2), uv = new Float32Array(nv * 2); for (let i = 0; i < nv; i++) { uv[i * 2] = U[i * 2] / 16000; uv[i * 2 + 1] = 1 - U[i * 2 + 1] / 16000; } q.setAttribute('uv', F(uv, 2)); }
       const rob = m.k.startsWith('tex:') && RM.get(m.k.slice(4)), mt = rob || (m.k === 'zzz' ? new T.MeshBasicMaterial({color: 0xffffff, transparent: true, depthWrite: false, fog: false, ...D2}) : mats[m.k] || mats.mat), e = new T.Mesh(q, mt); e.name = 'cine_' + m.n; e.matrixAutoUpdate = false; e.visible = false; e.frustumCulled = false;
-      e.castShadow = (m.k === 'mat' || !!rob) && !/^(Room|Wall|Ceil|Beam|Floor)/.test(m.n); e.receiveShadow = m.k === 'mat' || !!rob; g.add(e);
+      e.castShadow = (m.k === 'mat' || !!rob) && !/^(Room|Wall|Ceil|Beam|Floor)/.test(m.n); e.receiveShadow = m.k === 'mat' || !!rob; g.add(e); if (m.n.startsWith('robot_')) robot2.film(e, m.n, m.k); yeuxFilm(e, m, H.vu = H.vu || {});
       const t = H.shots.map((s, si) => { const a = m.t[si]; if (!a) return null; const S = s[2] + 1, vis = a[0] === 1 ? null : new Uint8Array(B, a[0] - 2, S); if (!a[1]) return {vis, fixe: a.slice(2)}; const L = S * 12, b = new Uint8Array(B, a[1] - 1, L * 2), v = new Float32Array(L); for (let k = 0; k < 12; k++) for (let i = 0, y = 0; i < S; i++) { const j = k * S + i; y = (y + (b[j] | b[L + j] << 8)) << 16 >> 16; v[i * 12 + k] = y * a[2 + k]; } return {vis, v}; });
       return {e, t, w: m.w, k: m.k};
     });
@@ -4106,7 +4366,7 @@ const leurre = (() => {
   /** Le modèle, chargé une seule fois, la première fois qu'un robot joue */
   function charge() {
     if (c || att) return; att = true; new T.GLTFLoader().parse(bin.slice(0), '', o => {
-      const root = o.scene.getObjectByName('RobotCat'), Q = n => root.getObjectByName(n), g = new T.Group(), mats = new Map(), L = []; root.position.z += .17; shadow(root); g.add(root); g.updateMatrixWorld(true); const B = Q('Body_Pivot');
+      const root = robot2.habille(o.scene.getObjectByName('RobotCat')), Q = n => root.getObjectByName(n), g = new T.Group(), mats = new Map(), L = []; root.position.z += .17; shadow(root); g.add(root); g.updateMatrixWorld(true); const B = Q('Body_Pivot');
       root.traverse(m => { if (!m.isMesh) return; const n = m.material.name; if (!mats.has(n)) mats.set(n, (RM.get(n) || m.material).clone()); m.material = mats.get(n); });
       for (const n of ['Head_Pivot', 'Tail', 'Rocket_Pivot', 'Leg_Front_L', 'Leg_Front_R', 'Leg_Rear_L', 'Leg_Rear_R']) B.attach(Q(n)); const os = queueSouple(B, Q('Tail'), Q('Rocket_Pivot')).bones;
       root.traverse(m => { if (m.isMesh) L.push([m, m.material]); }); const p = n => ({e: Q(n), q: Q(n).quaternion.clone()}), bl = ren.soft ? blob.clone() : null; if (bl) { bl.visible = false; scene.add(bl); } g.visible = false; scene.add(g);
@@ -4161,7 +4421,7 @@ const leurre = (() => {
     }};
 })();
 
-const game = window.game = {ile, ILE, peche, FERME, bord, cabK: cabane.K, cabW: cabane.toW, camp, CAMP, leurre, quiz, parkour, trappe, butin, brise, grotte, ech, cine, pommier, bulles, chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, GLOVE, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
+const game = window.game = {sty, coup, net, ile, ILE, peche, FERME, bord, cabK: cabane.K, cabW: cabane.toW, camp, CAMP, leurre, quiz, parkour, trappe, butin, brise, grotte, ech, cine, pommier, bulles, chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, GLOVE, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
 
 // ------------------------------------------------------------------ JEU ENTRE AMIS (2 à 4)
 // L'hôte (celui qui crée la partie) fait vivre les souris. Chacun envoie son état complet ; les moments uniques (explosion, coup…)
@@ -4250,12 +4510,12 @@ function lisQ(s, o) { let n = 0; for (let i = 0; i < 5; i++) { const k = ABC.ind
 const debout = () => S.mode === 'play' && !S.doll && !S.cap && !S.crepe && !S.fig && !S.rise && !S.ball && !S.sco && !S.rk && parts.length > 0 && !!parts[0].b;
 /** Ce que j'envoie : [les articulations] si je suis assommé, avec la place du corps en plus si je suis debout */
 function monMou() {
-  if (!S.doll && !debout()) return 0; let s = ''; for (const p of parts) if (p.parent) s += motQ(mB.copy(p.parent.b.quaternion).invert().multiply(mR.copy(p.b.quaternion))); if (S.doll) return [s];
+  if (!S.doll && !debout()) return 0; let s = ''; for (const p of parts) if (p.parent) s += motQ(mB.copy(p.parent.b.quaternion).invert().multiply(mR.copy(p.b.quaternion))); if (S.doll) return [s]; if (!S.mamie) for (const p of parts) if (/^[fr][LR]$/.test(p.k)) s += ABC[clamp(Math.round((net.n ? p.lv || 0 : 0) * 800), 0, 63)]; if (!S.mamie) s += ABC[monFx()];
   const b = P.body.b, q = b.quaternion; return [s, b.position.x, b.position.y, b.position.z, q.x, q.y, q.z, q.w].map((x, i) => i ? r2(x) : x);
 }
 function lisMou(m, x) {
-  m.mouS = 0; m.corps = null; if (!Array.isArray(x) || typeof x[0] !== 'string' || x[0].length !== (m.z === 4 ? 25 : 45)) { m.mou = null; return; }
-  const l = []; for (let i = 0; i < x[0].length; i += 5) { const q = lisQ(x[0].slice(i, i + 5), new T.Quaternion()); if (!q) { m.mou = null; return; } l.push(q); }
+  m.mouS = 0; m.corps = null; if (!Array.isArray(x) || typeof x[0] !== 'string' || !(x[0].length === (m.z === 4 ? 25 : 45) || m.z !== 4 && x[0].length === 50)) { m.mou = null; return; } m.et = x[0].length === 50 ? [...x[0].slice(45, 49)].map(c => Math.max(0, ABC.indexOf(c)) / 800) : null; m.fx = m.et ? Math.max(0, ABC.indexOf(x[0][49])) : 0;
+  const l = []; for (let i = 0; i < (m.z === 4 ? 25 : 45); i += 5) { const q = lisQ(x[0].slice(i, i + 5), new T.Quaternion()); if (!q) { m.mou = null; return; } l.push(q); }
   m.mou = l; m.mouS = [x[0]]; const c = x.slice(1, 8).map(v => num(v)); if (c.length === 7 && !m.doll) { m.corps = c; m.mouS.push(...c); }
 }
 /** Avant de poser un ami : sa queue et sa fusée au repos, la queue se balance un peu, comme la sienne */
@@ -4268,12 +4528,13 @@ function poseMou(c, m, dt) {
   const N = z && c.mam.N, l = z ? [N.head, N.aL, N.lL, N.aR, N.lR] : [c.head.e, c.legs[0].e, c.legs[2].e, c.legs[1].e, c.legs[3].e, ...c.os, c.rocket], e = 1 - Math.exp(-20 * dt); if (!c.sq) c.sq = l.map(o => o.quaternion.clone());
   l.forEach((o, i) => { if (q) c.sq[i].slerp(q[i], e); if (i || !m.hd) o.quaternion.slerp(c.sq[i], c.mk); });
   if (!m.doll) l[0].quaternion.multiply(mR.setFromEuler(eu.set(clamp(-m.pitch * .6, -.5, .5) * c.mk, 0, 0)));      // il regarde en haut ou en bas
+  if (!z && (m.et || c.et)) { const k = m.et && !m.doll && q; [0, 2, 1, 3].forEach((n, i) => { const g = c.legs[n]; g.lv = k ? (g.lv || 0) + (m.et[i] - (g.lv || 0)) * e : 0; g.e.position.y = g.p.y + g.lv; }); c.et = !!k; }
   if (z && m.mm) tient(c.mam, m.mm.arme, m.mm.t, m.pitch, !!m.doll);
 }
 // Le chat d'un ami : même modèle, mêmes couleurs
 const cats = [null, null, null, null], asked = [];
 function loadMate(slot) { if (asked[slot]) return; asked[slot] = true; new T.GLTFLoader().parse(bin.slice(0), '', o => {
-  const root = o.scene.getObjectByName('RobotCat'), N = n => root.getObjectByName(n), g = new T.Group(), h = new T.Group(); g.add(h); h.position.z = .17; shadow(root); h.add(root); g.updateMatrixWorld(true); const B = N('Body_Pivot'), mats = new Map();
+  const root = robot2.habille(o.scene.getObjectByName('RobotCat')), N = n => root.getObjectByName(n), g = new T.Group(), h = new T.Group(); g.add(h); h.position.z = .17; shadow(root); h.add(root); g.updateMatrixWorld(true); const B = N('Body_Pivot'), mats = new Map();
   root.traverse(m => { if (!m.isMesh) return; const n = m.material.name; if (!mats.has(n)) { mats.set(n, (RM.get(n) || m.material).clone()); } m.material = mats.get(n); });
   for (const n of ['Head_Pivot', 'Tail', 'Rocket_Pivot', 'Leg_Front_L', 'Leg_Front_R', 'Leg_Rear_L', 'Leg_Rear_R']) B.attach(N(n)); const rocket = N('Rocket_Pivot'), {bones: os, sk} = queueSouple(B, N('Tail'), rocket); sk.name = 'Tail'; const leg = n => { const e = N(n); return {e, q: e.quaternion.clone(), p: e.position.clone()}; };
   const bl = ren.soft ? blob.clone() : null; if (bl) scene.add(bl); const rk = rkMesh.clone(true); rk.scale.set(1, 1, 1); rk.traverse(m => { if (m.isMesh && mats.has(m.material.name)) m.material = mats.get(m.material.name); }); rk.visible = false; scene.add(rk); g.visible = false; scene.add(g);
