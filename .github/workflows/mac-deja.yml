@@ -1,0 +1,20 @@
+# Une seule fois : met en ligne l'app Mac déjà fabriquée et essayée, sans attendre un Mac libre.
+name: App Mac déjà faite
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mac-deja.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  ligne:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: {GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}'}
+    steps:
+      - run: |
+          gh run download 53024431393 -n mac
+          ls -la; sha256sum Chat-fusee-mac.dmg
+          gh release view v1.2.0 >/dev/null 2>&1 || gh release create v1.2.0 --target main --title "Chat-fusée v1.2.0" --notes "Windows : **Chat-fusee-installer.exe**. Mac : **Chat-fusee-mac.dmg**. Le jeu se met ensuite à jour tout seul." || sleep 10
+          gh release upload v1.2.0 Chat-fusee-mac.dmg --clobber
