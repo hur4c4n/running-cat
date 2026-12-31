@@ -1,10 +1,10 @@
-# Fabrique l'app Mac sur un vrai Mac, l'essaie sur un Mac Apple et un Mac Intel, puis la met dans « Releases ».
+# Fabrique l'app Mac sur un vrai Mac, puis la met dans « Releases ». Lancé à la main, il l'essaie aussi sur un Mac Apple et un Mac Intel.
 # Seulement quand l'app elle-même change : les mises à jour du jeu passent par le dossier maj/.
 name: Application Mac
 on:
   workflow_dispatch:
   push:
-    branches: [main, essai-mac]
+    branches: [main]
     paths: ['main.js', 'attente.html', 'package.json', 'package-lock.json', 'icone.png', 'outils/fourni.js', '.github/workflows/mac.yml']
 permissions:
   contents: write
@@ -26,6 +26,7 @@ jobs:
         with: {name: mac, path: sortie/Chat-fusee-mac.dmg, if-no-files-found: error}
   essai:
     needs: fabrique
+    if: github.event_name == 'workflow_dispatch'
     strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
     runs-on: '${{ matrix.os }}'
     timeout-minutes: 15
@@ -45,7 +46,7 @@ jobs:
         if: always()
         with: {name: 'photo-${{ matrix.os }}', path: photo.png}
   ligne:
-    needs: essai
+    needs: fabrique
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
