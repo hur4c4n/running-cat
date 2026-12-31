@@ -1380,7 +1380,7 @@ function lilyLand() { const p = pl.position, v = pl.velocity, was = S.lily; if (
 function lilyHold(b, y0) { if (b.velocity.y > 0 || b.position.y > .6 || !(water(b.position.x, b.position.z) > 0)) return; const t = lilyTop(b.position.x, b.position.z, 0); if (t && y0 >= t.h - .06 && b.position.y < t.h + .09) { b.position.y = t.h + .09; b.velocity.y = 0; b.velocity.x += (t.q.vx - b.velocity.x) * .25; b.velocity.z += (t.q.vz - b.velocity.z) * .25; } }
 /** À chaque pas : l'eau bouge, et tout ce qui y tombe éclabousse */
 function waterStep() {
-  attStep();
+  attStep(); robo.step();
   if (S.ville) { trio.step(); bilan.step(); return; }      // en ville, ni lac ni quêtes : seulement les pouvoirs de la mamie et le bilan
   poches.filet();
   eau.step(); cabane.step(); grotte.step(); butin.step(); peche.step(); ile.step(); ruche.step(); ours.step(); jeux.step(); balan.step(); forge.step(); labo.step(); photo.step(); clefV.step(); taupe.step(); trio.step(); fuite.step(); cavale.step(); bilan.step(); poches.step(); trappe.step(); parkour.step(); brise.step(); chevaux.step(); poules.step(); oeufs.step(); ech.step(); taureau.step(); { const who = eau.halo.filter((c, i) => (i || !S.doll) && eau.clock - c.t < .2 && c.near).map(c => [c.x, c.y]); if (S.doll) { const b = (S.doll.lost ? P.head : P.body).b.position; if (b.y < eau.wave(b.x, b.z) + .02) who.push([b.x, b.z]); } lilyStep(who); } if (S.mode === 'menu' || S.rise) return; if (S.doll) { for (const p of parts) eau.track(p, p.b.position.x, p.b.position.y - .12, p.b.position.z, H, p === P.body ? .9 : p === P.head ? .6 : .22, p === P.body || S.doll.lost); return; }
@@ -1805,7 +1805,7 @@ const ville = (() => {
     async joue() { await prepare(); if (S.mode !== 'menu') return; entre(); start(); reveille(); say(L('nyMsg'), 5); },
     prepare, /** Entre amis, après le compte à rebours */ ensemble() { entre(); start(); reveille(); }};
 })();
-function wakeTrees() { if (S.ville) ville.reveille(); for (const t of trees) { const on = t.up && Math.hypot(t.c[0] - pl.position.x, t.c[2] - pl.position.z) < 28; if (on !== t.on) { t.on = on; on ? world.addBody(t.b) : world.removeBody(t.b); } if (on && !t.rock) t.b.collisionFilterMask = S.mamie ? ~G.PLAYER : -1; } }
+function wakeTrees() { if (S.ville) ville.reveille(); for (const t of trees) { const on = t.up && Math.hypot(t.c[0] - pl.position.x, t.c[2] - pl.position.z) < 28; if (on !== t.on) { t.on = on; on ? world.addBody(t.b) : world.removeBody(t.b); } if (on && !t.rock) t.b.collisionFilterMask = S.mamie ? ~G.PLAYER : ~1024; } }
 /** Lancé, le scooter casse les arbres sur son passage, et les amis les voient tomber */
 function scieArbres(w) { if (Math.abs(w.v) < 4) return; const v = pl.velocity, p = pl.position; for (const t of trees) { if (!t.on || !t.up || t.rock) continue; const o = t.b.shapeOffsets[0], x = t.c[0] + o.x - p.x, z = t.c[2] + o.z - p.z; if (x * v.x + z * v.z < -.2 || Math.hypot(x, z) > t.b.shapes[0].halfExtents.x + 1.05 || Math.abs(t.c[1] - p.y) > t.h / 2 + .6) continue; casse(t, v.x, v.z); if (Co.play) tell('arbre', Co.slot, trees.indexOf(t), r2(v.x), r2(v.z)); w.v *= .97; w.b = .3; S.shake = Math.max(S.shake || 0, .35); } }
 /** La mamie contourne toute seule les troncs et les rochers devant elle : elle glisse sur le côté, jamais arrêtée par un tronc, même entre deux arbres serrés */
@@ -2223,7 +2223,7 @@ function capStep() { // renvoie vrai tant que je suis enfermé
   const pr = S.mode === 'play' || S.mode === 'won' || S.mode === 'lost' ? prison(Co.slot) : null;
   if (pr && !S.cap) { if (S.sco && S.sco.tor) taureau.lache(true); S.fig = null; if (S.crepe) { S.crepe = null; decrepe(); } if (S.ball) deroule(true); S.bm = S.rk = S.shot = S.rise = null; S.ghost = S.swim = false; if (S.doll) wake(); makeDoll(); for (const c of cons) world.removeConstraint(c); cons = []; for (const p of parts) world.removeBody(p.b); pl.type = C.Body.KINEMATIC; pl.collisionResponse = false; S.shake = .8; sound('punch'); say(L('mEuT'), 3); }
   if (!pr) { if (S.cap) { if ((S.cap.cage || S.ville) && S.mode === 'play' && Co.play) { sound('libere'); say(L('tToi'), 3); } libere(); } return false; }
-  if (pr.cage && !S.cap?.cage) { sound('tomb'); say(L('mEuC'), 3); S.spec = null; Object.assign(cel, {x: 0, z: .08, y: 0, vx: 0, vz: 0, vy: 0}); vueCage(); cat.scale.setScalar(CAP.cage); cellStep(pr.cage); prev.copy(pl.position); }
+  if (pr.cage && !S.cap?.cage) { sound('tomb'); say(L(Co.bot ? 'mEuS' : 'mEuC'), 3); S.spec = null; Object.assign(cel, {x: 0, z: .08, y: 0, vx: 0, vz: 0, vy: 0}); vueCage(); cat.scale.setScalar(CAP.cage); cellStep(pr.cage); prev.copy(pl.position); }
   S.cap = pr; S.safe = 1; if (pr.cage) cellStep(pr.cage); else { S.jbuf = 0; pl.position.set(cat.position.x, cat.position.y + R, cat.position.z); } pl.velocity.setZero(); S.vy = 0; S.grounded = true; world.step(H); return true;
 }
 // En cage : on voit par ses yeux et on tourne en rond derrière les barreaux ; Spectate (F) suit un ami encore libre, Cage revient à soi. S.spec : place de l'ami regardé, ou null
@@ -2269,7 +2269,7 @@ function doJump() {
 }
 /** Départ : sur le chemin de la mamie, devant le portail et dos à la maison, comme à la fin de la cinématique. La mamie part de l'escalier, les chats ont de l'avance. À plusieurs : deux devant, deux derrière */
 function depart(slot) { if (S.ville) return ville.depart(slot); const jeu = Co.play && Co.mates.some(m => m.in), d = slot < 0 ? 6 : jeu && S.mamie ? 1.6 : (slot < 2 ? 7.2 : 5) + (jeu ? 8.5 : 0), [x, z] = jardin.pt(d, slot < 0 || jeu && S.mamie ? 0 : slot % 2 ? -.85 : .85), a = jardin.pt(d, 0), b = jardin.pt(d + 5, 0); return [x, z, Math.atan2(b[0] - a[0], b[1] - a[1])]; }
-function spawn() { wake(); const [px, pz, py] = depart(Co.on ? Co.slot : -1); pl.position.set(px, ground(px, pz) + R + .1, pz); pl.velocity.setZero(); prev.copy(pl.position); S.yaw = view.yaw = py; S.safe = 1.2; S.vy = 0; S.jumps = 0; S.tick = 0; makeDoll(); }
+function spawn() { wake(); const [px, pz, py] = depart(Co.on || Co.bot ? Co.slot : -1); pl.position.set(px, ground(px, pz) + R + .1, pz); pl.velocity.setZero(); prev.copy(pl.position); S.yaw = view.yaw = py; S.safe = 1.2; S.vy = 0; S.jumps = 0; S.tick = 0; makeDoll(); }
 
 // ------------------------------------------------------------------ RAGDOLL ACTIF (façon Gang Beasts)
 // Le corps du chat est un ragdoll quand il tombe, vole ou nage (à pied, netStep le pose sur l'animation). Éveillé, des « muscles » mous tirent chaque pièce vers la pose voulue ;
@@ -2692,7 +2692,9 @@ function solid(a, b, mask) {
   return hit;
 }
 /** Pose une sphère sur le relief ; stick : elle colle au sol dans les descentes */
-function land(b, r, stick) { const p = b.position, h = Math.max(ground(p.x, p.z), b === pl ? cabane.ramp(p.x, p.z, p.y - r) : -99) + r; [p.x, p.z] = bord(p.x, p.z); if (p.y <= h + .01 || (stick && b.velocity.y <= .5 && p.y - h < .25)) { p.y = h; if (b.velocity.y < 0 || stick) b.velocity.y = 0; return true; } return false; }
+/** Le scooter flotte : la hauteur de ses roues sur l'eau */
+const flotte = (x, z) => water(x, z) > .1 ? ground(x, z) + water(x, z) + (S.ville ? 0 : eau.wave(x, z)) - .42 : -99;
+function land(b, r, stick) { const p = b.position, h = Math.max(ground(p.x, p.z), b === pl || b === robo.b ? cabane.ramp(p.x, p.z, p.y - r) : -99, (b === pl ? S.sco && !S.sco.tor : b === robo.b && robo.o.sco) ? flotte(p.x, p.z) : -99) + r; [p.x, p.z] = bord(p.x, p.z); if (p.y <= h + .01 || (stick && b.velocity.y <= .5 && p.y - h < .25)) { p.y = h; if (b.velocity.y < 0 || stick) b.velocity.y = 0; return true; } return false; }
 /** Pente trop raide devant ? */
 function steep(b) { const p = b.position, v = b.velocity, l = Math.hypot(v.x, v.z); if (l > .3 && p.y - ground(p.x, p.z) < 1 && (ground(p.x + v.x / l * .6, p.z + v.z / l * .6) - ground(p.x, p.z)) / .6 > 1.5) { v.x *= .1; v.z *= .1; } }
 function above(b) { const p = b.position, h = ground(p.x, p.z) + .05; if (p.y < h) { p.y = h + .05; if (b.velocity.y < 0) b.velocity.y *= -.2; } }   // sécurité : rien ne passe sous le sol
@@ -2748,7 +2750,7 @@ function snack() { // les poissons à croquer
 
 function hurt(n, push) {
   if (!MICE || S.safe > 0 || S.mode !== 'play') return; S.hp -= n; S.safe = 1.6; sound('punch'); hud(); $('ouch').classList.remove('on'); void $('ouch').offsetWidth; $('ouch').classList.add('on'); S.shake = .5;
-  if (S.hp <= 0) { S.hp = 0; S.rk = null; S.shot = null; S.mode = Co.play ? 'out' : 'lost'; hud(); ragdoll(push || V(0, 5, 0)); if (Co.play) { S.doll.out = true; setTimeout(() => S.mode === 'out' && say(L('out'), 4), 1200); } else end(false); }
+  if (S.hp <= 0) { S.hp = 0; S.rk = null; S.shot = null; const am = Co.play && !Co.bot; S.mode = am ? 'out' : 'lost'; hud(); ragdoll(push || V(0, 5, 0)); if (am) { S.doll.out = true; setTimeout(() => S.mode === 'out' && say(L('out'), 4), 1200); } else end(false); }
 }
 
 // ------------------------------------------------------------------ LA FUSÉE (se détache de la queue, pilotée à la première personne)
@@ -2812,7 +2814,7 @@ const scoot = (() => { const D = window.SCOOTER, raw = T.inflateSync(Uint8Array.
   const g = new T.Group(), dirG = new T.Group(), me = k => shadow(new T.Mesh(G[k], mat)), [, y0, z0, y1, z1] = D.dir, pv = V(0, y1, z1), av = me('roueV'), rl = me('roueR'), rr = me('roueR'), gu = me('guidon'); g.add(me('corps'), dirG, rl, rr); dirG.position.copy(pv); dirG.add(gu, av); gu.position.copy(pv).negate(); av.position.set(...D.av).sub(pv); rl.position.set(...D.ar); rr.position.set(-D.ar[0], D.ar[1], D.ar[2]);
   g.scale.setScalar(KS); g.visible = false; scene.add(g); return {g, dir: dirG, axe: V(0, y1 - y0, z1 - z0).normalize(), roues: [av, rl, rr], v: 0, st: 0, yaw: 0, was: 0, p: V(), pi: 0, ro: 0}; })();
 function scooter() { if (ruche.dans() || labo.dans()) return; const q = S.mm; if (S.mode !== 'play' || !S.mamie || S.doll || S.fig) return; if (q.e === 2) { panne(false); return; } if (q.e || tropTot()) return;
-  if (q.tenu >= 0) { say(L('sPlein'), 2.2); sound('no', .6); return; } if (q.rep > 0) { say(L('sRep', Math.ceil(q.rep)), 1.6); sound('no', .6); return; } if (inAir() || S.swim || water(pl.position.x, pl.position.z) > .4) { say(L('sNon'), 1.6); sound('no', .6); return; }
+  if (q.tenu >= 0) { say(L('sPlein'), 2.2); sound('no', .6); return; } if (q.rep > 0) { say(L('sRep', Math.ceil(q.rep)), 1.6); sound('no', .6); return; } if (inAir() || S.swim || water(pl.position.x, pl.position.z) > .8) { say(L('sNon'), 1.6); sound('no', .6); return; }
   q.arme = false; q.t = 9; q.e = 1; q.te = 0; S.sco = {v: 0, y: view.yaw, st: 0}; S.lily = null; S.run = false; for (const c of cons) world.removeConstraint(c); cons = []; for (const p of parts) world.removeBody(p.b); pl.velocity.setZero(); poof(V(pl.position.x, pl.position.y + .3, pl.position.z), 14); sound('klaxon'); say(L(useStick ? 'sGoT' : 'sGo'), 2.4); pouvoirs(); }
 /** Le scooter s'arrête : elle descend du côté libre */
 function panne(casse) { const q = S.mm, p = pl.position, s = Math.sin(S.sco.y), c = Math.cos(S.sco.y), a = V(p.x, p.y + .5, p.z), libre = d => !hits(a, V(p.x + c * d * 1.3, p.y + .5, p.z - s * d * 1.3)); q.e = libre(1) || !libre(-1) ? 3 : 4; q.te = 0; q.rep = PANNE; sound('panne'); say(L(casse ? 'sPanne' : 'sDesc'), 3); pouvoirs(); }
@@ -2825,7 +2827,6 @@ function scootStep() { // renvoie vrai tant qu'elle est sur le scooter
   w.vo = (w.vo || 0) + ((roule ? -clamp(inp.x, -1, 1) : 0) - (w.vo || 0)) * .16; const tr = roule ? w.vo * 2.6 * Math.min(1, Math.abs(w.v) / 3) * (w.v < 0 ? -1 : 1) : 0; w.y += tr * H; w.st += (w.vo * .55 * (roule ? 1 : 0) - w.st) * .15; S.yaw = w.y;
   const s = Math.sin(w.y), c = Math.cos(w.y); pl.velocity.x = s * w.v; pl.velocity.z = c * w.v; scieArbres(w); contourne(); steep(pl); S.vy = pl.velocity.y; world.step(H); S.ter = land(pl, R, S.ter); S.grounded = S.ter || !!groundCheck(); S.swim = false; S.jbuf = 0; S.coyote = S.grounded ? .1 : 0;
   const vrai = pl.velocity.x * s + pl.velocity.z * c; if (Math.abs(w.v) > 7 && vrai * Math.sign(w.v) < Math.abs(w.v) * .45) { w.v *= -.32; S.shake = .7; sound('punch'); sound('land'); } else if (vrai * Math.sign(w.v) < Math.abs(w.v) * .7) w.v = vrai;
-  if (water(p.x, p.z) > .8 && p.y - R < at(WG, p.x, p.z) - .5) { sound('splash', 2); say(L('sEau'), 2.4); ejecte(); return true; }
   if (joue && Math.abs(w.v) > 3) for (const m of Co.team) { if (m.z === 4 || m.out || m.how === 3 || m.how === 11 || m.how === 12 || q.cage.includes(m.slot) || q.tenu === m.slot) continue; if (m.how === 5 || m.how === 9) continue; if (m.how === 6) { m.plat = S.clock; continue; } if (S.clock - (m.plat ?? -9) < 2) continue;
     const o = m.doll ? m.p : m.feet, dx = o.x - p.x, dz = o.z - p.z, lz = dx * s + dz * c, lx = dx * c - dz * s; if (Math.abs(lx) > .72 || lz < -1 || lz > 1.35 || Math.abs(o.y - (p.y - R)) > 1.1) continue; m.plat = S.clock; q.ecr[m.slot]++; w.b = .3; S.shake = .45; sound('crepe'); say(L('sCrepe', L(NOMS[m.z])), 2.2); }
   if (q.e > 2 && q.te >= DESC) { const d = (q.e === 3 ? 1 : -1) * COTE, x = p.x + c * d, z = p.z - s * d, b = V(p.x, p.y + .5, p.z); if (!hits(b, V(x, p.y + .5, z))) { [p.x, p.z] = bord(x, z); p.y = Math.max(p.y, ground(p.x, p.z) + R + .02); } S.sco = null; q.e = 0; view.yaw = S.yaw; pl.velocity.setZero(); prev.copy(p); pv.set(0, 0, 0); makeDoll(); pouvoirs(); }
@@ -6540,7 +6541,7 @@ function boom(at) { if (at.y < 1.2) eau.splash(at.x, at.z, 1.6); ember(at, V(), 
 const conf = []; { const g = new T.PlaneGeometry(.16, .1); for (let i = 0; i < 90; i++) { const m = new T.Mesh(g, new T.MeshBasicMaterial({color: [COL.red, COL.gold, 0x35c9d6, 0xffffff][i % 4], side: T.DoubleSide})); m.visible = false; m.v = V(); scene.add(m); conf.push(m); } }
 let last = 0, acc = 0, ready = false, bob = 0, wasUnder = false, stroke = 0, pas = 0;
 function render(now) {
-  requestAnimationFrame(render); if (ready && Co.film) return image(now); if (!ready) return; if (fin && !ren.soft && ++lent[0] > 40) { lent[1] += Math.min(250, now - last); if (lent[0] === 120) { if (lent[1] / 80 > 21) { fin = 0; size(); } lent = [0, 0]; } } const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; keys(dt); if (!game.paused || Co.play) { acc += dt; while (acc >= H) { step(); acc -= H; } } draw(game.paused && !Co.play ? 0 : dt, acc / H);
+  requestAnimationFrame(render); if (ready && Co.film) return image(now); if (!ready) return; if (fin && !ren.soft && ++lent[0] > 40) { lent[1] += Math.min(250, now - last); if (lent[0] === 120) { if (lent[1] / 80 > 21) { fin = 0; size(); } lent = [0, 0]; } } const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; keys(dt); if (!game.paused || Co.play && !Co.bot) { acc += dt; while (acc >= H) { step(); acc -= H; } } draw(game.paused && !Co.play ? 0 : dt, acc / H);
 }
 /** En première personne : ce que le chat voit de lui-même en baissant la tête (l'ombre reste entière) */
 const COCK = [.4, .06], ghost = new T.MeshBasicMaterial({colorWrite: false, depthWrite: false}), EYES = [.36, -.2]; let headless = false, off = [];    // EYES : les yeux avancent et descendent un peu quand il se regarde
@@ -6671,7 +6672,7 @@ window.onLang = () => { moteur(); menuText(); partyText(); setMute(mute); hud();
 let enJeu = false; window.onSet = v => { window.Voix.reglages(v); if (v) { enJeu = $('menu').classList.contains('hide'); if (enJeu) { $('menu').classList.remove('hide'); if (S.mode === 'play') hold(true); } } else if (enJeu) { enJeu = false; $('menu').classList.add('hide'); } };
 if ($('menu').classList.contains('set')) window.Voix.reglages(true); $('gear3').onclick = () => { if (locked) document.exitPointerLock(); moteur(); window.showSet(true); $('gear3').blur(); }; $('again').onclick = () => { $('again').blur(); openMenu(); };
 const UI = ['hud', 'stick', 'bj', 'br', 'bv'];
-function openMenu(reste) { stopFilm(); if (Co.play) leaveParty(); clearTombs(); window.showSet(false); hold(false); S.mode = 'menu'; clearFoes(); cages.montre(0); if (locked) document.exitPointerLock(); S.hp = HP; ville.sort(); spawn(); S.yaw = Math.PI; makeDoll(); ended = null; menuText(); if (!reste) window.nav('home'); $('menu').classList.remove('hide'); for (const i of UI) $(i).classList.add('hide'); if (S.mamie) chatPerso(); pouvoirs(); }
+function openMenu(reste) { stopFilm(); if (Co.bot) robo.fin(); if (Co.play) leaveParty(); clearTombs(); window.showSet(false); hold(false); S.mode = 'menu'; clearFoes(); cages.montre(0); if (locked) document.exitPointerLock(); S.hp = HP; ville.sort(); spawn(); S.yaw = Math.PI; makeDoll(); ended = null; menuText(); if (!reste) window.nav('home'); $('menu').classList.remove('hide'); for (const i of UI) $(i).classList.add('hide'); if (S.mamie) chatPerso(); pouvoirs(); }
 /** Hors du salon, on est toujours un chat : le dernier choisi */
 function chatPerso() { let z = 0; try { z = Math.max(0, KINDS.indexOf(localStorage.getItem('chat-fusee-chat'))); } catch (e) { } chooseCat(z === 4 ? 0 : z); }
 function start() {
@@ -6682,12 +6683,12 @@ function start() {
 }
 function end(won, mamie = false, parti = false) {
   S.mode = won ? 'won' : 'lost'; S.shot = null; if (won) { sound('win'); const p = eye().addScaledVector(dir(view.yaw, 0), 4); for (const m of conf) { m.position.copy(p); m.v.set((Math.random() - .5) * 9, 4 + Math.random() * 6, (Math.random() - .5) * 9); m.visible = true; } }
-  let best = 0; const duo = Co.play; if (duo) { Co.play = false; Co.ready = false; for (const m of Co.mates) { m.in = false; m.ready = false; m.rk = null; } raz(); } if (won && !duo) try { best = +localStorage.getItem('chat-fusee-fps') || 0; if (!best || S.time < best) localStorage.setItem('chat-fusee-fps', S.time); } catch (e) { }
-  setTimeout(() => { if (S.mode !== 'won' && S.mode !== 'lost') return; if (locked) document.exitPointerLock(); window.showSet(false); pouvoirs(); ended = {duo, won, mamie, parti, cav: !!parti && cavale.o.st > 0, kills: S.kills, time: fmt(S.time), best: best && best <= S.time ? fmt(best) : '', wave: S.wave}; menuText(); const ti = $('ttl').textContent; if (S.mamie && Co.mamie !== Co.slot) { chatPerso(); menuText(); } window.nav(duo ? 'salon' : 'home'); $('menu').classList.remove('hide'); if (parti || mamie) bilan.montre(ended, ti, Co.slot || 0); for (const i of UI.slice(1)) $(i).classList.add('hide'); }, parti ? 500 : 1900);
+  let best = 0; const bot = !!Co.bot; if (bot) robo.fin(); const duo = Co.play; if (duo) { Co.play = false; Co.ready = false; for (const m of Co.mates) { m.in = false; m.ready = false; m.rk = null; } raz(); } if (won && !duo) try { best = +localStorage.getItem('chat-fusee-fps') || 0; if (!best || S.time < best) localStorage.setItem('chat-fusee-fps', S.time); } catch (e) { }
+  setTimeout(() => { if (S.mode !== 'won' && S.mode !== 'lost') return; if (locked) document.exitPointerLock(); window.showSet(false); pouvoirs(); ended = {bot, duo, won, mamie, parti, cav: !!parti && cavale.o.st > 0, kills: S.kills, time: fmt(S.time), best: best && best <= S.time ? fmt(best) : '', wave: S.wave}; menuText(); const ti = $('ttl').textContent; if (S.mamie && Co.mamie !== Co.slot) { chatPerso(); menuText(); } window.nav(duo ? 'salon' : 'home'); $('menu').classList.remove('hide'); if (parti || mamie) bilan.montre(ended, ti, Co.slot || 0); for (const i of UI.slice(1)) $(i).classList.add('hide'); }, parti ? 500 : 1900);
 }
-$('play').onclick = () => { if (ended) start(); else window.nav('jeux'); };
+$('play').onclick = () => { if (ended) ended.bot ? robo.debut() : start(); else window.nav('jeux'); };
 window.villeOk = async multi => { if (!multi) return ville.joue(); ville.sort(); Co.map = 1; party(true); chargeVille(); };
-window.mapOk = multi => { ville.sort(); Co.map = 0; if (multi) party(true); else intro(start); };
+window.mapOk = multi => { ville.sort(); Co.map = 0; if (multi) party(true); else { robo.prepare(); intro(robo.debut); } };
 window.ficheOk = creer => { if (!cle()) return; if (creer) window.nav('map'); else party(false); };
 window.onNav = s => { if (s === 'multi') { leaveParty(); if (ended) openMenu(true); } else if (s === 'join' || s === 'create') { partyErr = ''; } if (S.mamie && s !== 'salon') chatPerso(); if (s === 'map' || s === 'salon') loadFilm(); partyText(); };
 let fin = matchMedia('(pointer:coarse)').matches ? 0 : 1.5, lent = [0, 0];   // sur ordinateur, l'image est calculée plus fine que l'écran, sauf si ça rame
@@ -6852,14 +6853,183 @@ const leurre = (() => {
 })();
 
 scene.traverse(m => { const a = m.isMesh && m.geometry && m.geometry.attributes; if (a && a.position && !a.normal) m.geometry.computeVertexNormals(); });
-const game = window.game = {ATT, attente, ville, feuilles, bosquets, sentiers, PONT, trio, taupe, clefV, cavale, photo, bilan, fuite, labo, forge, balan, poches, jeux, ours, danger, DANGER, ruche, RUCHE, sty, coup, net, ile, ILE, peche, FERME, bord, cabK: cabane.K, cabW: cabane.toW, camp, CAMP, leurre, quiz, parkour, trappe, butin, brise, grotte, ech, cine, pommier, bulles, chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
+// ------------------------------------------------------------------ LA MAMIE-ROBOT : en solo dans la forêt, une intelligence joue la mamie. Elle prend la place d'un ami (joueur 2) et suit les mêmes règles qu'un vrai joueur : même vitesse, même souffle, mêmes pouvoirs, mêmes délais, même champ de vision.
+// Elle ne connaît la place du chat que si elle le voit, si son radar le montre ou si un de ses pièges claque. Sinon elle réfléchit avec CR, une carte des endroits où il peut être : ce qu'elle regarde se vide, le reste s'étale avec le temps.
+const robo = (() => {
+  const PI = Math.PI, al = Math.random, ang = a => Math.atan2(Math.sin(a), Math.cos(a)), NC = 24, PC = 6, HX = .75, HY = .48, HAUT = 1.15, VUE = 75, DUR = {asso: ASSO, coeur: CALIN.coeur};
+  const b = new C.Body({mass: 6, material: slick, fixedRotation: true, collisionFilterGroup: 1024, collisionFilterMask: G.STATIC | G.PROP | 64, linearDamping: 0, allowSleep: false}); b.addShape(new C.Sphere(R)); b.updateMassProperties();
+  const CR = new Float64Array(NC * NC), CR2 = new Float64Array(NC * NC), VI = new Float64Array(NC * NC), o = {}, oe = V(), op = V(), oq = V(), cc = V(); let m = null, mm = null, lieux = [];
+  const cx = i => (i + .5) * PC - NC * PC / 2, ci = x => clamp(Math.floor((x + NC * PC / 2) / PC), 0, NC - 1), pied = () => b.position.y - R, dit = (...e) => heard(m, [0, ...e]);
+  const remet = () => Object.assign(o, {yaw: 0, pit: 0, ty: 0, tp: 0, sta: 1, las: false, court: false, sol: true, saut: 0, nage: false, rep: [0, 0, 0, 0], num: 1000, al: 0, vu: false, der: null, faux: null, leur: null, but: null, regard: 0, ch: null, chT: 0, chB: null, coinc: 0, bl: 0, main: 0, ra: null, vol: null, sco: null, etourdi: 0, tb: 0, tv: 0, n: 0, plat: -9, etat: 'attend', piege: 0, vite: 0, perdu: 99, choc: 0, evit: 0});
+  remet();
+
+  // ---- ce qu'elle voit
+  /** Rien entre ces deux points ? Les murs, le relief, les troncs et les feuilles cachent */
+  function clair(a, c) {
+    if (hits(a, c, G.STATIC | G.PROP)) return false; const dx = c.x - a.x, dy = c.y - a.y, dz = c.z - a.z, l = Math.hypot(dx, dy, dz), l2 = dx * dx + dz * dz, n = Math.ceil(l / .8);
+    for (const t of trees) { if (!t.up || t.on && !t.rock) continue; const x = t.c[0] - a.x, z = t.c[2] - a.z, u = (x * dx + z * dz) / (l2 || 1); if (u < .02 || u > .98) continue; if (Math.hypot(x - dx * u, z - dz * u) < (t.rock ? t.w * .42 : .16) && Math.abs(a.y + dy * u - t.c[1]) < t.h / 2) return false; }
+    let f = l < 3.4 ? -9 : 0; for (let i = 1; i < n; i++) { const u = i / n; oq.set(a.x + dx * u, a.y + dy * u, a.z + dz * u); if (oq.y < ground(oq.x, oq.z) - .05) return false; if ((l * (1 - u) > 2.5 && dansFeuille(oq) || feuilles.dans(oq.x, oq.y, oq.z, .05)) && ++f > 1) return false; } return true;
+  }
+  const oeil = () => oe.set(b.position.x, pied() + (mm.e ? OEIL + .2 : OEIL), b.position.z);
+  const cone = (x, y, z) => { const dx = x - oe.x, dz = z - oe.z; let l = Math.hypot(dx, dz); return l < .5 || Math.abs(ang(Math.atan2(dx, dz) - o.yaw)) < HX && (l = Math.atan2(y - oe.y, l) - o.pit) > -HY && l < HAUT; };
+  function voit(x, y, z, max = VUE) { oeil(); op.set(x, y, z); return oe.distanceTo(op) < max && cone(x, y, z) && clair(oe, op); }
+  /** Le chat, comme elle le verrait : ses pieds, ou null s'il n'y a rien à voir */
+  function chat() { if (S.rise || S.cap || S.fig && (S.fig.q === 'fuite' || S.fig.q === 'cav')) return null; const p = S.doll ? P.body.b.position : pl.position; return cc.set(p.x, S.doll ? p.y - .15 : p.y - R, p.z); }
+  function regardeStep(dt) {
+    const c = chat(), e = leurre.e; let v = false, d = 0;
+    if (c && !under(op.set(c.x, c.y + .9, c.z))) { const x = c.x, y = c.y, z = c.z, k = S.kind === 5 ? .7 : 1; d = Math.hypot(x - b.position.x, z - b.position.z); v = voit(x, y + .75 * k, z) || voit(x, y + .3, z) || voit(x, y + 1.05 * k, z); }
+    if (e) { if (o.leur !== e.l) { o.leur = e.l; o.croit = al() < .75; } if (o.croit && voit(e.p.x, e.p.y + .5, e.p.z) && !(v && d < 3.5)) { o.faux = e; sait(e.p.x, e.p.y, e.p.z, Math.sin(e.yaw) * 4.8, Math.cos(e.yaw) * 4.8); o.vu = true; o.al = 1; return; } } o.faux = null;
+    if (v) { oeil(); const cote = Math.abs(ang(Math.atan2(cc.x - oe.x, cc.z - oe.z) - o.yaw)); o.al += dt / (.12 + Math.max(0, d - 8) * .02) * (cote > .5 ? .6 : 1) * (Math.hypot(pl.velocity.x, pl.velocity.z) < 1 ? .55 : 1) * (o.perdu < 6 ? 4 : 1); if (o.al >= 1) { o.al = 1; o.vu = true; const w = S.doll ? P.body.b.velocity : S.ball ? S.ball.v : pl.velocity; sait(c.x, c.y, c.z, w.x, w.z); return; } }
+    else o.al = Math.max(0, o.al - dt * .7); o.vu = false;
+  }
+  /** Elle sait maintenant qu'il est là */
+  function sait(x, y, z, vx = 0, vz = 0) { o.der = {x, y, z, vx, vz, t: S.clock}; o.perdu = 0; CR.fill(0); CR[ci(z) * NC + ci(x)] = 1; }
+  /** Où elle pense qu'il est, juste après l'avoir perdu de vue */
+  const pense = () => { const d = o.der, t = Math.min(1.3, S.clock - d.t), [x, z] = bord(d.x + d.vx * t, d.z + d.vz * t); return [x, d.y, z]; };
+
+  // ---- ce qu'elle devine
+  function devine(dt) {
+    const k = Math.min(.2, 3.2 * dt / PC * .8); CR2.fill(0); for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) { const v = CR[j * NC + i]; if (!v) continue; let r = v; for (const [a, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const I = i + a, J = j + c; if (I < 0 || J < 0 || I >= NC || J >= NC) continue; CR2[J * NC + I] += v * k; r -= v * k; } CR2[j * NC + i] += r; }
+    for (const [x, z] of lieux) CR2[ci(z) * NC + ci(x)] += .0015; oeil(); const E = oe.clone(); let s = 0;
+    for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) { const n = j * NC + i; if (CR2[n] < 1e-7) { CR2[n] = 0; continue; } const x = cx(i), z = cx(j), d = Math.hypot(x - E.x, z - E.z); if (!o.vu && d < 36) { oe.copy(E); const y = ground(x, z) + .5; if (d < 3.5 || cone(x, y, z) && clair(E, op.set(x, y, z))) { CR2[n] *= d < 20 ? .08 : .4; if (d < 16) VI[n] = S.clock; } } s += CR2[n]; }
+    if (s < 1e-6) { CR2.fill(1 / NC / NC); s = 1; } for (let i = 0; i < CR.length; i++) CR[i] = CR2[i] / s;
+  }
+  const masse = (i, j) => { let s = 0; for (let a = -1; a < 2; a++) for (let c = -1; c < 2; c++) if (i + a >= 0 && j + c >= 0 && i + a < NC && j + c < NC) s += CR[(j + c) * NC + i + a]; return s; };
+  /** Le meilleur endroit où aller chercher : là où il a le plus de chances d'être, sans trop marcher */
+  function choisit() { let best = null, bs = -1; for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) { let x = cx(i), z = cx(j); if (Math.max(Math.abs(x), Math.abs(z)) > HALF - 1.5) continue; const l = lieux.find(q => ci(q[0]) === i && ci(q[1]) === j); if (l) [x, z] = l; if (cout(x, z) > 90) continue; const s = masse(i, j) / (1 + Math.hypot(x - b.position.x, z - b.position.z) / 15) * (.85 + al() * .3) * (water(x, z) > .5 ? .5 : 1) * (Math.max(Math.abs(x), Math.abs(z)) > 55 && !l ? .45 : 1) * clamp((S.clock - VI[j * NC + i]) / 100, .03, 1) ** 1.5; if (s > bs) { bs = s; best = [x, z, !!l]; } } return best; }
+
+  // ---- son chemin : A* sur le quadrillage de la carte au trésor
+  const NG = GN * GN, gs = new Float32Array(NG), de = new Int32Array(NG), vu = new Int32Array(NG); let tour = 0;
+  const cout = (x, z) => grille.ok ? grille.c[gCase(z) * GN + gCase(x)] : 1, ferme = (i, j, di, dj) => di ? grille.e[(j * GN + (di > 0 ? i : i - 1)) * 2] : grille.e[((dj > 0 ? j : j - 1) * GN + i) * 2 + 1];
+  function passe(i, j, di, dj) { const I = i + di, J = j + dj; if (I < 0 || J < 0 || I >= GN || J >= GN || grille.c[J * GN + I] > 90) return false; return di && dj ? !(ferme(i, j, di, 0) || ferme(i, j, 0, dj) || ferme(I, j, 0, dj) || ferme(i, J, di, 0) || grille.c[j * GN + I] > 90 || grille.c[J * GN + i] > 90) : !ferme(i, j, di, dj); }
+  /** Une ligne droite sans obstacle ? max : le terrain le plus dur accepté */
+  function droit(x0, z0, x1, z1, max = 8) { if (!grille.ok) return !hits(V(x0, ground(x0, z0) + .6, z0), V(x1, ground(x1, z1) + .6, z1)); const l = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(l / .5); let i = gCase(x0), j = gCase(z0); for (let k = 1; k <= n; k++) { const I = gCase(x0 + (x1 - x0) * k / n), J = gCase(z0 + (z1 - z0) * k / n); if (I === i && J === j) continue; if (!passe(i, j, I - i, J - j) || grille.c[J * GN + I] > max) return false; i = I; j = J; } return true; }
+  function route(x, z, X, Z) {
+    if (!grille.ok) return [[X, Z]]; let s = gCase(z) * GN + gCase(x), f = gCase(Z) * GN + gCase(X); const pres = k => { if (grille.c[k] < 90) return k; const i = k % GN, j = k / GN | 0; for (let r = 1; r < 6; r++) for (let a = -r; a <= r; a++) for (let c = -r; c <= r; c++) { const I = i + a, J = j + c; if (Math.max(Math.abs(a), Math.abs(c)) === r && I >= 0 && J >= 0 && I < GN && J < GN && grille.c[J * GN + I] < 90) return J * GN + I; } return k; }; s = pres(s); f = pres(f);
+    const fi = f % GN, fj = f / GN | 0, h = k => { const a = Math.abs(k % GN - fi), c = Math.abs((k / GN | 0) - fj); return Math.max(a, c) + .414 * Math.min(a, c); }, K = [], T1 = []; tour++;
+    const met = (v, k) => { let i = K.length; K.push(k); T1.push(v); while (i) { const p = i - 1 >> 1; if (T1[p] <= v) break; K[i] = K[p]; T1[i] = T1[p]; i = p; } K[i] = k; T1[i] = v; }, ote = () => { const r = K[0], k = K.pop(), v = T1.pop(), n = K.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && T1[c + 1] < T1[c]) c++; if (T1[c] >= v) break; K[i] = K[c]; T1[i] = T1[c]; i = c; } K[i] = k; T1[i] = v; } return r; };
+    vu[s] = tour; gs[s] = 0; de[s] = -1; met(h(s), s); let pr = s, ph = h(s), n = 0; while (K.length && n++ < 9000) { const k = ote(); if (k === f) { pr = f; break; } const i = k % GN, j = k / GN | 0, q = h(k); if (q < ph) { ph = q; pr = k; } for (let di = -1; di < 2; di++) for (let dj = -1; dj < 2; dj++) { if (!di && !dj || !passe(i, j, di, dj)) continue; const e = (j + dj) * GN + i + di, g = gs[k] + (di && dj ? 1.414 : 1) * (grille.c[e] + grille.c[k]) / 2; if (vu[e] !== tour || g < gs[e] - 1e-4) { vu[e] = tour; gs[e] = g; de[e] = k; met(g + h(e), e); } } }
+    const L = []; for (let k = pr; k >= 0; k = de[k]) L.push([g0x(k % GN), g0x(k / GN | 0)]); L.reverse(); if (pr === f) L.push([X, Z]); return L;
+  }
+  /** La direction à prendre pour aller à ce point */
+  function vers(x, z, max = 8) {
+    const p = b.position; if (droit(p.x, p.z, x, z, max)) { o.ch = null; o.bouche = false; return [x - p.x, z - p.z]; } o.chT -= H; if (!o.ch || o.chT <= 0 || Math.hypot(o.chB[0] - x, o.chB[1] - z) > 2.5 && o.chT < 1) { o.ch = route(p.x, p.z, x, z); o.chT = 1.6; o.chB = [x, z]; }
+    const L = o.ch; let k = 0, bd = 1e9; for (let i = 0; i < Math.min(L.length, 14); i++) { const d = Math.hypot(L[i][0] - p.x, L[i][1] - p.z); if (d < bd) { bd = d; k = i; } } if (k) L.splice(0, k); o.bouche = L.length < 2; if (o.bouche) return [x - p.x, z - p.z]; let c = Math.min(1, L.length - 1); for (let i = Math.min(L.length - 1, 12); i > 1; i--) if (droit(p.x, p.z, L[i][0], L[i][1], 4)) { c = i; break; } return [L[c][0] - p.x, L[c][1] - p.z];
+  }
+
+  // ---- son corps
+  function marche(dx, dz, cours, dt) {
+    const p = b.position, v = b.velocity, l = Math.hypot(dx, dz), eauH = water(p.x, p.z), surf = at(WG, p.x, p.z) + eau.wave(p.x, p.z); o.nage = eauH > (o.nage ? .6 : .75) * 1.75 && pied() < surf - (o.nage ? .2 : .4) * 1.75;
+    if (cours && !o.las && l > .1 && !o.nage) { o.court = true; o.sta -= dt / SPRINT[4]; if (o.sta <= 0) { o.sta = 0; o.las = true; } } else { o.court = false; o.sta = Math.min(1, o.sta + (o.las || l < .1 ? dt / SOUFFLE : 0)); if (o.sta === 1) o.las = false; }
+    const sp = l > .1 ? (o.court ? RUN : WALK) * LOURD[4] * (o.nage ? .7 : eauH > .15 && pied() < surf ? .6 : 1) * Math.min(1, l / .6) : 0; let wx = l > .1 ? dx / l * sp : 0, wz = l > .1 ? dz / l * sp : 0;
+    // elle se glisse entre les troncs, et contourne les rochers
+    for (const t of trees) { if (!t.up) continue; const x = p.x - t.c[0], z = p.z - t.c[2], d = Math.hypot(x, z), e = t.rock ? t.w * .46 + .42 : .5; if (d > e + .6 || d < .01 || Math.abs(t.c[1] - p.y) > t.h / 2 + .6) continue; const c = wx * z - wz * x, k = clamp((e + .6 - d) / .6, 0, 1), sens = c > 0 ? 1 : -1; if (wx * x + wz * z < 0) { wx += z / d * sens * sp * k * .9; wz -= x / d * sens * sp * k * .9; } if (d < e) { wx += x / d * 2.5; wz += z / d * 2.5; if (t.rock && !t.on) { p.x += x / d * (e - d) * .3; p.z += z / d * (e - d) * .3; } } }
+    { const n = Math.hypot(wx, wz); if (n > sp && n > .1) { wx *= Math.max(sp, 1) / n; wz *= Math.max(sp, 1) / n; } } const k = 1 - Math.exp(-(o.sol ? 14 : 5) * dt); v.x += (wx - v.x) * k; v.z += (wz - v.z) * k;
+    if (o.nage) v.y += (clamp((surf - FLOAT * 1.75 - pied()) * 3, -2, 1.5) - v.y) * (1 - Math.exp(-6 * dt)) - GRAVITY * dt;
+    // coincée : elle saute, puis elle cherche un autre chemin
+    const vr = Math.hypot(p.x - (o.ax ?? p.x), p.z - (o.az ?? p.z)) / dt; o.ax = p.x; o.az = p.z; if (sp > 1 && vr < sp * .3) o.coinc += dt; else o.coinc = Math.max(0, o.coinc - dt * 2);
+    if (o.coinc > .35 && o.saut <= 0 && (o.sol || o.nage)) { v.y = JUMP; o.saut = .9; o.sol = false; } if (o.coinc > 1.8) { o.coinc = 0; o.evit = .9; o.ea = Math.atan2(dx, dz) + (al() < .5 ? 1 : -1) * (1.2 + al()); o.ch = null; if (++o.bl > 3) { o.bl = 0; o.but = null; const i = gCase(p.x + dx / l) + gCase(p.z + dz / l) * GN; if (grille.ok) grille.c[i] = Math.max(grille.c[i], 30); } }
+    steep(b);
+  }
+  const tourne = (y, pi = 0) => { o.ty = y; o.tp = clamp(pi, -1.2, 1.2); };
+  function vue(dt) { const e = ang(o.ty - o.yaw), r = o.vu ? 7 : 4.2; o.yaw = ang(o.yaw + clamp(e * 9, -r, r) * dt); o.pit += clamp((o.tp - o.pit) * 8, -3, 3) * dt; }
+  const mire = (x, y, z) => { oeil(); tourne(Math.atan2(x - oe.x, z - oe.z), Math.atan2(y - oe.y, Math.hypot(x - oe.x, z - oe.z))); };
+
+  // ---- ses pouvoirs
+  /** Le filet : elle frappe quand le chat va être dedans */
+  function filet(c) {
+    const p = b.position, q = mm; if (attente() || q.tenu >= 0 || o.main || o.ra) return; q.arme = true; q.pk = 0; if (q.t < COUP[2]) return; const w = o.faux ? {x: 0, z: 0} : S.doll ? P.body.b.velocity : pl.velocity, t = .19; centreFilet(fC, p.x + b.velocity.x * t, pied(), p.z + b.velocity.z * t, o.yaw, t, o.pit); const y = c.y + clamp(fC.y - c.y, .15, .85);
+    if (Math.hypot(c.x + w.x * t - fC.x, y - fC.y, c.z + w.z * t - fC.z) < RAYON * .82) { q.t = 0; q.n++; }
+  }
+  function coup() { const q = mm; if (!q.arme || q.tenu >= 0 || q.t < COUP[0] * .6 || q.t > COUP[1] + .04) return; const p = b.position; centreFilet(fC, p.x, pied(), p.z, o.yaw, q.t, o.pit); fE.set(p.x, pied() + 1, p.z); const e = leurre.e; if (e && fC.distanceTo(op.set(e.p.x, e.p.y + clamp(fC.y - e.p.y, .15, .85), e.p.z)) < RAYON) { leurre.entend(1, [1, 2], false); return; }
+    const c = chat(); if (!c || q.cage.includes(0)) return; fP.copy(c); if (!S.doll) fP.y += clamp(fC.y - c.y, .15, .85); else fP.y += .15; if (fP.distanceTo(fC) < RAYON && !hits(fE, fP)) { q.tenu = 0; o.but = null; o.ch = null; } }
+  /** Le chausson : elle le sort, vise devant le chat et le lance */
+  function chausson(c, d, dt) {
+    const q = mm; if (o.main === 3) { o.tm += dt; const p = b.position, T = d / CHV, vx = S.doll ? 0 : pl.velocity.x, vz = S.doll ? 0 : pl.velocity.z, X = c.x + vx * T * .9, Z = c.z + vz * T * .9, y0 = pied() + OEIL - .08, dd = Math.hypot(X - p.x, Z - p.z), dy0 = c.y + .4 - y0; let ha = 0; for (let i = 0; i < 4; i++) { const t2 = dd / CHV / Math.max(.3, Math.cos(ha)); ha = Math.atan2(dy0 + CHG * t2 * t2 / 2, dd); } mire(X, y0 + Math.tan(ha) * dd, Z); if (!o.vu && o.tm > .8) { o.main = q.pk = 0; return; }
+      if (o.tm > .45 && Math.abs(ang(o.ty - o.yaw)) < .12) { const a = Math.atan2(X - p.x, Z - p.z) + (al() - .5) * .07, h = ha + (al() - .5) * .04, u = V(Math.sin(a) * Math.cos(h), Math.sin(h), Math.cos(a) * Math.cos(h)).multiplyScalar(CHV), A = V(p.x + Math.sin(a) * .35, y0, p.z + Math.cos(a) * .35); o.main = q.pk = 0; o.rep[3] = trio.CHA.rep; o.vol = {p: A.clone(), v: u.clone(), t: 0}; dit('pv', 1, 3, ...[A.x, A.y, A.z, u.x, u.y, u.z].map(r2)); } return; }
+    if (attente() || o.main || o.ra || o.rep[3] > 0 || q.t < COUP[2] || d < 3 || d > 13 || S.doll || S.crepe || S.ball || S.safe > 0 || S.fig && S.fig.q === 'piege' || o.faux) return; q.arme = false; q.pk = 3; o.main = 3; o.tm = 0;
+  }
+  const CHV = 18, CHG = 11;
+  function volStep() { const f = o.vol; if (!f) return; f.t += H; if (f.t > 3) { o.vol = null; return; } oq.copy(f.p); f.v.y -= CHG * H; f.p.addScaledVector(f.v, H); if (!S.cap && !S.rise && !S.doll && !S.crepe && !S.rk && !(S.fig && (S.fig.q === 'fuite' || S.fig.q === 'cav'))) for (const k of [.34, .67, 1]) { op.copy(oq).lerp(f.p, k); if (trio.corps({feet: {x: pl.position.x, y: pl.position.y - R, z: pl.position.z}, z: S.kind, yaw: S.yaw, how: S.ball ? 5 : 0}, op) > .15) continue; const l = Math.hypot(f.v.x, f.v.z) || 1; dit('bam', 1, 0, r2(f.v.x / l * 3.4), 3.4, r2(f.v.z / l * 3.4), 1); dit('pv', 1, 4, r2(op.x), r2(op.y), r2(op.z)); o.vol = null; return; } if (hits(oq, f.p, G.STATIC | G.PROP) || f.p.y < ground(f.p.x, f.p.z) + .1) o.vol = null; }
+  /** Le piège : posé devant elle, sur du plat */
+  function piege() {
+    if (attente() || o.rep[1] > 0 || o.main || o.ra || mm.tenu >= 0 || o.sco || !o.sol || o.nage) return false; const p = b.position, L = trio.L1.filter(q => q.f < 0); for (const a of [0, .8, -.8, 1.6, -1.6]) { const x = p.x + Math.sin(o.yaw + a) * 1.2, z = p.z + Math.cos(o.yaw + a) * 1.2, y = ground(x, z), h = [[.4, 0], [-.4, 0], [0, .4], [0, -.4]].map(([i, j]) => ground(x + i, z + j));
+      if (Math.abs(y - pied()) > .7 || Math.max(...h) - Math.min(...h) > .6 || water(x, z) > .06 || Math.max(Math.abs(x), Math.abs(z)) > HALF - .5 || cages.pris(x, z, .5) || trees.some(t => t.up && Math.hypot(t.c[0] - x, t.c[2] - z) < (t.rock ? t.w * .46 + .35 : .6)) || L.some(q => Math.hypot(q.x - x, q.z - z) < 6) || hits(V(p.x, pied() + .55, p.z), V(x, y + .45, z), G.STATIC | G.PROP)) continue;
+      o.main = 1; o.tm = 0; mm.arme = false; mm.pk = 1; o.pp = [x, y, z, o.yaw + PI, L.length >= trio.PIE.max ? L[0].id : -1]; return true; } return false;
+  }
+  const poseP = () => { const [x, y, z, a, v] = o.pp; o.main = mm.pk = 0; o.rep[1] = trio.PIE.rep; dit('pv', 1, 1, ++o.num, r2(x), r2(y), r2(z), r2(a), v); };
+  /** Le radar : elle choisit le coin où il a le plus de chances d'être, et elle ne sait que ce que l'écran montre */
+  function radar(dt) {
+    if (o.ra) { const r = o.ra, n = Math.floor((r.t + dt) / trio.RAD.pas); r.t += dt; if (r.t >= trio.RAD.d) { o.ra = null; mm.pk = 0; o.rep[2] = trio.RAD.rep; return; } if (n !== r.n) { r.n = n; r.vu = .35; } if (r.vu > 0 && (r.vu -= dt) <= 0) { const c = chat(), {cx: X, cz: Z} = trio.RAD; if (c && c.x >= X === !!(r.q % 2) && c.z >= Z === r.q > 1 && Math.abs(c.y - pied()) < 60) { sait(c.x, c.y, c.z); o.but = [c.x, c.z]; o.vite = 6; o.ch = null; } else for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) if (cx(i) >= X === !!(r.q % 2) && cx(j) >= Z === r.q > 1) CR[j * NC + i] *= .05; } return; }
+    if (attente() || o.rep[2] > 0 || o.main || o.sco || mm.tenu >= 0 || o.vu || o.perdu < 4 || o.nage) return; const s = [0, 0, 0, 0]; for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) s[(cx(i) >= trio.RAD.cx ? 1 : 0) + (cx(j) >= trio.RAD.cz ? 2 : 0)] += CR[j * NC + i]; const q = s.indexOf(Math.max(...s)); mm.arme = false; mm.pk = 2; o.ra = {q, t: -.7, n: -1, vu: 0};
+  }
+  // le scooter
+  function monte() { if (attente() || o.main || o.ra || mm.rep > 0 || mm.e || mm.tenu >= 0 || o.nage || !o.sol || water(b.position.x, b.position.z) > .8) return false; mm.arme = false; mm.pk = 0; mm.t = 9; mm.e = 1; mm.te = 0; o.sco = {v: 0, y: o.yaw, vo: 0}; poof(V(b.position.x, b.position.y + .3, b.position.z), 14); return true; }
+  const descend = () => { if (!o.sco || mm.e > 2) return; mm.e = 3; mm.te = 0; mm.rep = PANNE; }, ejecteB = () => { o.sco = null; mm.e = 0; mm.rep = PANNE; };
+  function scootB(dt) {
+    const w = o.sco, q = mm, p = b.position, v = b.velocity; q.te += dt; if (q.e === 1 && q.te >= MONTE) { q.e = 2; q.te = 0; } else if (q.e === 2 && q.te >= ROULE) descend();
+    let gaz = 0, vire = 0; if (q.e === 2) { const [X, , Z] = pense(), d = Math.hypot(X - p.x, Z - p.z), T = Math.min(.8, d / 16), x = X + (o.vu ? o.der.vx * T : 0) - p.x, z = Z + (o.vu ? o.der.vz * T : 0) - p.z, e = ang(Math.atan2(x, z) - w.y), l = 2 + Math.abs(w.v) * .45, s = Math.sin(w.y), c = Math.cos(w.y); vire = clamp(e * 3, -1, 1); gaz = Math.abs(e) < .5 ? 1 : Math.abs(e) < 1.2 ? .45 : .2;
+      const nx = p.x + s * l, nz = p.z + c * l, mur = grille.ok && !droit(p.x, p.z, nx, nz, 90) ; if (mur) { gaz = 0; if (Math.abs(w.v) < 5) descend(); } if (o.perdu > 2.5 || d < 3 && Math.abs(e) > 1.3 || S.clock - o.plat < .3 && w.v < 9) descend(); mire(X, o.der.y + .5, Z); }
+    const but = gaz * VS; w.v += clamp(but - w.v, -(q.e > 2 ? 26 : 22) * dt, 17 * dt); w.vo += (vire - w.vo) * .16; w.y = ang(w.y + w.vo * 2.6 * Math.min(1, Math.abs(w.v) / 3) * dt); const s = Math.sin(w.y), c = Math.cos(w.y);
+    const av = o.sx === undefined ? w.v : ((p.x - o.sx) * s + (p.z - o.sz) * c) / dt; o.sx = p.x; o.sz = p.z; if (w.v > 7 && av < w.v * .4 && q.te > .3 && ++o.choc > 3) { w.v *= -.32; o.choc = 0; sound('punch', 1 - p.distanceTo(pl.position) / 40); } else if (av > w.v * .6) o.choc = 0; v.x = s * w.v; v.z = c * w.v; steep(b);
+    if (w.v >= 4) for (const t of trees) { if (!t.up || t.rock) continue; const x = t.c[0] - p.x, z = t.c[2] - p.z; if (Math.hypot(x, z) > 1.25 || x * s + z * c < -.2 || Math.abs(t.c[1] - p.y) > t.h / 2 + .6) continue; dit('arbre', 1, trees.indexOf(t), r2(v.x), r2(v.z)); w.v *= .97; }
+    if (Math.abs(w.v) > 3) { const e = chat(); if (e && !S.ball && !S.crepe && !S.sco && !S.rk && S.clock - o.plat > CREPE + 2) { const dx = e.x - p.x, dz = e.z - p.z, lz = dx * s + dz * c, lx = dx * c - dz * s; if (Math.abs(lx) < .72 && lz > -1 && lz < 1.35 && Math.abs(e.y - pied()) < 1.1) { o.plat = S.clock; q.ecr[0]++; } } const f = leurre.e; if (f && Math.hypot(f.p.x - p.x, f.p.z - p.z) < 1) leurre.entend(1, [1, 2], false); }
+    if (q.e > 2 && q.te >= DESC) { for (const d of [COTE, -COTE]) { const X = p.x + c * d, Z = p.z - s * d; if (!hits(V(p.x, p.y + .5, p.z), V(X, p.y + .5, Z))) { p.x = X; p.z = Z; break; } } o.sco = null; o.sx = undefined; q.e = 0; v.setZero(); }
+  }
+
+  const inAirC = () => !S.grounded && !S.bm;
+
+  // ---- ce qu'elle décide
+  function pas() {
+    const p = b.position, dt = H; mm.t += dt; if (mm.rep > 0 && !(mm.e > 2)) mm.rep = Math.max(0, mm.rep - dt); for (const k of [1, 2, 3]) if (o.rep[k] > 0) o.rep[k] = Math.max(0, o.rep[k] - dt); mm.nu = mm.pk === 3 || o.rep[3] > 0 ? 1 : 0; o.saut -= dt; o.perdu += dt; o.vite -= dt;
+    if (++o.n % 3 === 0) regardeStep(dt * 3); if ((o.tb -= dt) <= 0) { o.tb = .5; devine(.5); } volStep();
+    if (o.etourdi > 0) { o.etat = 'assommée'; o.vu = false; o.etourdi -= dt; b.velocity.x *= .85; b.velocity.z *= .85; if (o.etourdi <= 0) mm.co = 0; return; }
+    if (o.sco) { o.etat = 'scooter'; scootB(dt); if (o.sco) o.yaw = o.sco.y; return; }
+    coup(); radar(dt); if (o.main === 1) { o.tm += dt; marche(0, 0, false, dt); if (o.tm > .6) poseP(); return; }
+    // le chat est dans son filet : direction la cage
+    if (mm.tenu >= 0) { o.etat = 'cage'; const c = cages.list[0]; if (Math.hypot(c.x - p.x, c.z - p.z) < PRES - .1 && Math.abs(c.g.position.y - p.y) < 2.6) { mm.cage[0] = 0; mm.tenu = -1; mm.t = 9; return; } const [x, z] = vers(c.x, c.z + 1.9); tourne(Math.atan2(x, z)); marche(x, z, true, dt); return; }
+    if (mm.cage[0] >= 0) { o.etat = 'gagné'; const c = cages.list[0]; mire(c.x, c.g.position.y + .7, c.z); marche(0, 0, false, dt); return; }
+    // la chasse
+    if (o.der && (o.vu || o.perdu < 1.3)) { const [X, Y, Z] = pense(), d = Math.hypot(X - p.x, Z - p.z), dy = Y - pied(); o.etat = 'chasse'; o.but = null; o.suite = false; const c = op.clone().set(X, Y, Z); if (o.main !== 3) mire(X, Y + .45, Z);
+      if (o.vu && d > 13 && d < 60 && Math.abs(dy) < 4 && mm.rep <= 0 && al() < (water(p.x + Math.sin(o.yaw) * 4, p.z + Math.cos(o.yaw) * 4) > .3 ? .2 : .03) && droit(p.x, p.z, X, Z, 90) && monte()) return; if (o.ra) { o.ra = null; mm.pk = 0; o.rep[2] = trio.RAD.rep; } chausson(c, d, dt); if (!o.main && d < 3.4) filet(c); else if (!o.main && d < 7) { if (!attente()) mm.arme = true; }
+      const T = Math.min(.9, d / 9), [ax, az] = vers(...bord(X + (o.vu ? o.der.vx * T : 0), Z + (o.vu ? o.der.vz * T : 0))); if (o.vu && dy > 1.6 && Y - ground(X, Z) > 1.2 && !(S.doll || S.crepe) && !inAirC()) { o.etat = 'perché'; const l = d || 1, f = d < 5 ? -1 : d > 8.5 ? 1 : 0; if (f > 0) marche(ax, az, true, dt); else marche((X - p.x) / l * f, (Z - p.z) / l * f, false, dt); return; } if (d < 1.25 && Math.abs(dy) < 1.5) { const f = mm.tenu < 0 && o.main !== 3 && d < 1.15 ? 1 : 0, l = d || 1; marche((p.x - X) / l * f || -Math.sin(o.yaw) * f, (p.z - Z) / l * f || -Math.cos(o.yaw) * f, false, dt); } else marche(ax, az, d > 1.8, dt); if (dy > .9 && d < 2.6 && o.sol && o.saut <= 0) { b.velocity.y = JUMP; o.saut = 1.1; o.sol = false; } return; }
+    // il vient de disparaître : elle va voir là où il est passé, et y laisse parfois un piège
+    if (o.main === 3) o.main = mm.pk = 0; if (!o.but) { if (o.der && !o.suite) { o.suite = true; const q = o.der, [x, z] = bord(q.x + q.vx * 1.1, q.z + q.vz * 1.1); o.but = [x, z]; o.vite = 5; o.poseA = al() < .45; } else { o.but = choisit(); o.poseA = o.but && o.but[2] ? al() < .8 : al() < .12; } o.tv = 0; o.regard = 0; o.ch = null; if (!o.but) { marche(0, 0, false, dt); return; } }
+    o.tv += dt; const [X, Z] = o.but, d = Math.hypot(X - p.x, Z - p.z); o.etat = o.perdu < 12 ? 'cherche' : 'patrouille';
+    if (d < 2.4 || o.regard > 0) { if (!o.regard) { o.regard = 1e-3; o.y0 = o.yaw; if (o.poseA && piege()) return; } o.regard += dt; tourne(o.y0 + o.regard * 3.2, o.regard > 2 ? -.7 : -.2); marche(0, 0, false, dt); if (o.regard > 4) { VI[ci(Z) * NC + ci(X)] = S.clock; o.but = null; o.regard = 0; } return; }
+    if (o.tv > 45 || o.tv > 3 && o.vite <= 0 && masse(ci(X), ci(Z)) < .004) { o.but = null; return; }
+    const [x, z] = vers(X, Z); if (o.bouche && d < 14 && (o.tm2 = (o.tm2 || 0) + dt) > 2.5) { o.tm2 = 0; VI[ci(Z) * NC + ci(X)] = S.clock; CR[ci(Z) * NC + ci(X)] *= .3; if (o.vite > 0) o.vite = 0; o.but = null; o.suite = true; return; } const a = Math.atan2(x, z), t = o.tv; tourne(a + Math.sin(t * 1.5) * .75 + (t % 9 > 8.2 ? PI : 0), -.12); if (d < 9 && o.vite > 0) mire(X, ground(X, Z) + .4, Z); if (o.sta > .75) o.elan = true; if (o.sta < .25) o.elan = false; marche(x, z, o.vite > 0 || o.elan && d > 8, dt);
+  }
+  function step() {
+    if (!Co.bot) return; if (S.mode !== 'play' || !m || fuite.film() || cavale.o.st) { b.velocity.setZero(); return; } const s = CAVE.s; CAVE.voit(b.position);
+    { const g = land(b, R, o.sol && o.saut <= 0); o.sol = g || !!hits(b.position, V(b.position.x, b.position.y - R - .12, b.position.z), G.STATIC | G.PROP); [b.position.x, b.position.z] = bord(b.position.x, b.position.z); } pas();
+    if (o.evit > 0 && !o.sco && !o.etourdi) { o.evit -= H; const l = WALK * LOURD[4]; b.velocity.x = Math.sin(o.ea) * l; b.velocity.z = Math.cos(o.ea) * l; } if (!o.sco) vue(H); CAVE.s = s;
+    readMate(m, {pl: 1, z: 4, hp: HP, w: S.wave, p: [b.position.x, pied(), b.position.z, o.yaw, o.pit, o.nage ? 2 : o.sol || o.sco ? 0 : 1, 0], f: codeMm(mm)}); m.z = 4;
+  }
+  /** Ce que fait le chat et qui la touche : le câlin du chaton, la boule, la fusée, ses pièges qui claquent */
+  function entend(e) {
+    const [k, w, a, x, y, z] = e; if (!Co.bot || !m || S.mode !== 'play' || k !== 'boom' && w === 1) return; const sonne = (co, t) => { if (o.sco) ejecteB(); o.main = 0; o.ra = null; mm.pk = 0; if (mm.tenu < 0) mm.arme = false; mm.co = co; o.etourdi = t; };
+    if (k === 'calin' && a) sonne(1, DUR.coeur); else if (k === 'asso' && a === 1) { sonne(2, DUR.asso); sait(pl.position.x, pl.position.y - R, pl.position.z); } else if (k === 'bam' && a === 1) sonne(2, 3); else if (k === 'boom' && o.etourdi <= 0 && Math.hypot(b.position.x - a, b.position.y - x, b.position.z - y) < 1.9) sonne(2, 3);
+    else if (k === 'pv' && a === 2) { const q = trio.L1.find(q => q.id === x); if (q) { sait(q.x, q.y, q.z); o.but = [q.x, q.z]; o.vite = 6; o.ch = null; o.regard = 0; } }
+  }
+  /** La partie commence : la mamie est derrière lui, sur le chemin */
+  function debut() {
+    fin(); Object.assign(Co, {bot: true, play: true, ready: false, host: true, on: false, slot: 0, mamie: -1, map: 0, foes: [], balls: [], stamp: performance.now(), dead: new Set(), mates: []}); m = addMate(1); Co.linked = false; Object.assign(m, {in: true, play: true, out: false, z: 4, hp: HP, w: 0, rk: null, fresh: true}); remet(); mm = neufMm();
+    const [x, z] = jardin.pt(1.6, 0), a = jardin.pt(6, 0); b.position.set(x, ground(x, z) + R + .05, z); b.velocity.setZero(); o.yaw = o.ty = Math.atan2(a[0] - x, a[1] - z); world.addBody(b); const v = jardin.voiture.g.position; lieux = [[v.x, v.z + 2.5], [FORGE.x, FORGE.z + 5], [LABO.x + 4, LABO.z], [TAUPE.x, TAUPE.z + 6], [CAMP.x + 3, CAMP.z], [RUCHE.x + 2, RUCHE.z - 2], [FERME.x, HALF - 4], [-12.4, -59], [-59, -55], cabane.toW(0, 6)].filter(q => Array.isArray(q) && q.every(isFinite) && Math.max(...q.map(Math.abs)) < HALF - 1);
+    CR.fill(0); start(); VI.fill(S.clock - 200); sait(pl.position.x, pl.position.y - R, pl.position.z); readMate(m, {pl: 1, z: 4, hp: HP, p: [x, b.position.y - R, z, o.yaw, 0, 0, 0], f: codeMm(mm)}); m.z = 4; hud();
+  }
+  /** Elle s'en va : fin de la partie ou retour au menu */
+  function fin() { if (!Co.bot) return; world.removeBody(b); for (const q of [...Co.mates]) { setTomb(q.slot, null); } Object.assign(Co, {bot: false, play: false, host: false, linked: false, mates: []}); m = null; }
+  return {step, entend, debut, fin, o, b, CR, clair, voit, route, droit, get mm() { return mm; }, get lieux() { return lieux; }, prepare() { loadMate(1); const i = setInterval(() => { if (grille.ok || S.ville || S.mode === 'menu' && !Co.film) clearInterval(i); else if (Co.film) quadrille(9); }, 60); }};
+})();
+const game = window.game = {robo, ATT, attente, ville, feuilles, bosquets, sentiers, PONT, trio, taupe, clefV, cavale, photo, bilan, fuite, labo, forge, balan, poches, jeux, ours, danger, DANGER, ruche, RUCHE, sty, coup, net, ile, ILE, peche, FERME, bord, cabK: cabane.K, cabW: cabane.toW, camp, CAMP, leurre, quiz, parkour, trappe, butin, brise, grotte, ech, cine, pommier, bulles, chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
 
 // ------------------------------------------------------------------ JEU ENTRE AMIS (2 à 4)
 // L'hôte (celui qui crée la partie) fait vivre les souris. Chacun envoie son état complet ; les moments uniques (explosion, coup…)
 // voyagent dans une petite liste numérotée, renvoyée plusieurs fois : un message perdu ne fait rien rater.
 let evs = [], seq = 0, seen = null, tickN = 0, count = 0, partyErr = '';
 const newMate = slot => ({slot, p: V(), feet: V(), yaw: 0, pitch: 0, how: 0, hp: HP, w: 0, ready: false, play: false, in: false, out: false, rk: null, doll: null, tail: true, fresh: true, seen: null, cat: null, z: 0, g: null, mm: null, vx: 0, parle: false, cause: false});
-function tell(...e) { evs.push([++seq, ...e]); if (evs.length > 20) evs.shift(); }
+function tell(...e) { if (Co.bot) { robo.entend(e); return; } evs.push([++seq, ...e]); if (evs.length > 20) evs.shift(); }
 const num = (x, a = -200, b = S.ville ? 4000 : 200) => typeof x === 'number' && isFinite(x) ? clamp(x, a, b) : 0, arr = (x, n) => Array.isArray(x) ? x.slice(0, n) : [];
 const codeMm = q => [q.arme ? 1 : 0, q.n, q.tenu, ...q.cage, q.e, Math.ceil(q.rep), ...q.ecr, q.co, q.tr.st, q.tr.n, Math.round((q.tr.x + 200) * 20), Math.round((q.tr.z + 200) * 20), q.tr.who, Math.round(q.tr.av * 100), q.pk, q.nu];
 function pack() {
@@ -7075,7 +7245,7 @@ const ilYaMamie = () => S.mamie && Co.ready || Co.mates.some(m => m.z === 4 && m
 function ask() { if (Co.host && Co.linked && Co.ready && !Co.play && !Co.film && !count && Co.mates.every(m => m.ready && !m.play) && ilYaMamie()) { const who = [0, ...Co.mates.map(m => m.slot)], ks = [S.kind, ...Co.mates.map(m => m.z)]; tell('go', who, ks); countdown(who, ks); } }
 function countdown(who, ks) { if (count || Co.play || Co.film || !who.includes(Co.slot)) return; count = 3; Co.ready = true; Co.sel = Math.round(num(ks[who.indexOf(Co.slot)], 0, 5)); if (Co.sel !== S.kind) chooseCat(Co.sel); const f = () => { partyText(); sound('lock'); countT = setTimeout(() => { if (--count) f(); else { Co.ready = false; for (const m of Co.mates) Object.assign(m, {in: who.includes(m.slot), skip: false}); const go = () => { Object.assign(Co, {play: true, ready: false, foes: [], balls: [], stamp: performance.now(), dead: new Set()}); for (const m of Co.mates) Object.assign(m, {out: false, hp: HP, w: 0, rk: null, fresh: true}); if (Co.map) ville.ensemble(); else start(); }; if (Co.map && ville.pret) go(); else { Co.map = 0; ville.sort(); intro(go, true); } } }, 800); }; f(); }
 let bgT = 0; setInterval(() => { // envoi, coupure, et l'hôte continue de faire vivre le monde si son onglet est caché
-  const n = performance.now(); if (Co.film && Co.host && n - Co.film.t > 75000) endFilm(); if (Co.linked) window.Net.send(pack()); if (document.hidden && Co.play && !game.bot) for (let i = Math.min(90, Math.round((n - bgT) / 1000 / H)); i > 0 && Co.play; i--) step(); bgT = n;
+  const n = performance.now(); if (Co.film && Co.host && n - Co.film.t > 75000) endFilm(); if (Co.linked) window.Net.send(pack()); if (document.hidden && Co.play && !Co.bot && !game.bot) for (let i = Math.min(90, Math.round((n - bgT) / 1000 / H)); i > 0 && Co.play; i--) step(); bgT = n;
 }, 50);
 for (const i of ['nom', 'code']) $(i).addEventListener('keydown', e => { if (e.key !== 'Escape') e.stopPropagation(); });
 $('rdy').onclick = () => { if (Co.tour) return; if (Co.mamie < 0) { lance(); return; } if (!Co.ready && (Co.sel < 0 || pris(Co.sel))) return; Co.ready = !Co.ready; Co.vole = false; partyText(); sound('cam'); ask(); }; partyText();
