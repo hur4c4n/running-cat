@@ -1,0 +1,61 @@
+# Fabrique l'app Mac sur un vrai Mac, l'essaie sur un Mac Apple et un Mac Intel, puis la met dans « Releases ».
+# Seulement quand l'app elle-même change : les mises à jour du jeu passent par le dossier maj/.
+name: Application Mac
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, essai-mac]
+    paths: ['main.js', 'attente.html', 'package.json', 'package-lock.json', 'icone.png', 'outils/fourni.js', '.github/workflows/mac.yml']
+permissions:
+  contents: write
+jobs:
+  fabrique:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Jeu fourni avec l'app et adresse des mises à jour
+        run: |
+          node outils/fourni.js
+          echo "{\"base\": \"https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/maj/\"}" > source.json
+      - run: npm ci
+      - run: npm run mac
+      - uses: actions/upload-artifact@v4
+        with: {name: mac, path: sortie/Chat-fusee-mac.dmg, if-no-files-found: error}
+  essai:
+    needs: fabrique
+    strategy: {fail-fast: false, matrix: {os: [macos-15, macos-15-intel]}}
+    runs-on: '${{ matrix.os }}'
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: mac}
+      - name: Installe et lance pour de vrai
+        run: |
+          uname -m; ls -la; hdiutil attach Chat-fusee-mac.dmg -nobrowse -mountpoint /tmp/cf; ls /tmp/cf
+          cp -R /tmp/cf/Chat-fusee.app /Applications/; hdiutil detach /tmp/cf
+          codesign --verify --deep --strict --verbose=2 /Applications/Chat-fusee.app; lipo -archs /Applications/Chat-fusee.app/Contents/MacOS/Chat-fusee
+          CF_PHOTO="$PWD/photo.png" /Applications/Chat-fusee.app/Contents/MacOS/Chat-fusee --essai > essai.txt 2>&1 & p=$!
+          for i in $(seq 120); do kill -0 $p 2>/dev/null || break; sleep 1; done
+          if kill -0 $p 2>/dev/null; then cat essai.txt; kill -9 $p; echo 'trop long'; exit 1; fi
+          c=0; wait $p || c=$?; cat essai.txt; grep -q 'prêt en' essai.txt; exit $c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'photo-${{ matrix.os }}', path: photo.png}
+  ligne:
+    needs: essai
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: mac}
+      - name: Met en ligne
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          t="v$(node -p "require('./package.json').version")"
+          # l'app Windows part en même temps : celle qui arrive en premier crée la page
+          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --title "Chat-fusée $t" --notes "Windows : **Chat-fusee-installer.exe**. Mac : **Chat-fusee-mac.dmg**. Le jeu se met ensuite à jour tout seul." || sleep 10
+          gh release upload "$t" Chat-fusee-mac.dmg --clobber

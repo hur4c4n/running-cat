@@ -1,14 +1,15 @@
 {
  "name": "chat-fusee",
  "productName": "Chat-fusée",
- "version": "1.1.0",
+ "version": "1.2.0",
  "description": "Chat-fusée, le jeu",
  "author": "Chat-fusee",
  "private": true,
  "main": "main.js",
  "scripts": {
   "start": "electron .",
-  "exe": "electron-builder --win dir --x64 --publish never && makensis -V2 outils/installateur.nsi"
+  "exe": "electron-builder --win dir --x64 --publish never && makensis -V2 outils/installateur.nsi",
+  "mac": "electron-builder --mac dmg --universal --publish never"
  },
  "devDependencies": {
   "electron": "45.8.2",
@@ -39,6 +40,24 @@
   "win": {
    "signExecutable": false,
    "icon": "icone.ico"
+  },
+  "mac": {
+   "icon": "icone.png",
+   "category": "public.app-category.games",
+   "identity": "-",
+   "hardenedRuntime": false,
+   "gatekeeperAssess": false,
+   "electronLanguages": [
+    "fr",
+    "en"
+   ],
+   "artifactName": "Chat-fusee-mac.${ext}",
+   "extendInfo": {
+    "NSMicrophoneUsageDescription": "Pour parler avec tes amis pendant la partie."
+   }
+  },
+  "dmg": {
+   "title": "Chat-fusee"
   }
  }
 }

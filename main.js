@@ -1,11 +1,11 @@
 // Chat-fusée pour ordinateur. À l'ouverture, l'app regarde s'il existe une version plus récente du jeu, la télécharge, puis la lance.
 // Sans internet, ou si un fichier arrive abîmé, elle lance la dernière version complète qu'elle a.
-const {app, BrowserWindow, protocol, net, session, Menu} = require('electron'), fs = require('fs'), path = require('path'), crypto = require('crypto'), {execFileSync} = require('child_process');
+const {app, BrowserWindow, protocol, net, session, Menu, systemPreferences} = require('electron'), fs = require('fs'), path = require('path'), crypto = require('crypto'), {execFileSync} = require('child_process');
 const BASE = process.env.CF_TEST_BASE && !app.isPackaged ? process.env.CF_TEST_BASE : require('./source.json').base;
 const TYPES = {html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mp4: 'video/mp4', json: 'application/json', png: 'image/png', jpg: 'image/jpeg'};
 const FOURNI = app.isPackaged ? path.join(process.resourcesPath, 'jeu') : path.join(__dirname, 'jeu');
 const sha = b => crypto.createHash('sha256').update(b).digest('hex'), NOM = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*\.(html|js|mp4|json|png|jpg)$/i;
-let fichiers = {};      // nom du fichier du jeu -> son chemin sur le disque
+const MAC = process.platform === 'darwin'; let fichiers = {};      // nom du fichier du jeu -> son chemin sur le disque
 
 app.commandLine.appendSwitch('force_high_performance_gpu'); app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 /** Windows : « hautes performances » pour cette app seulement (Paramètres > Affichage > Graphiques), sauf si la personne a déjà choisi */
@@ -47,9 +47,11 @@ if (!app.requestSingleInstanceLock()) app.quit(); else {
   let pret = false; app.on('second-instance', () => { if (pret) fenetre().loadURL('jeu://chat/index.html'); });      // rouvrir l'app ouvre une 2e fenêtre
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null); protocol.handle('jeu', sers); const ok = new Set(['pointerLock', 'fullscreen', 'speaker-selection']); session.defaultSession.setPermissionRequestHandler((w, p, f, d) => f(ok.has(p) || p === 'media' && String(d.requestingUrl).startsWith('jeu://chat/') && !!d.mediaTypes && d.mediaTypes.length > 0 && d.mediaTypes.every(t => t === 'audio')));      // le micro pour le voice chat, jamais la caméra
+    // Mac : sans menu, Cmd+Q, copier et coller ne marchent pas
+    Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{role: 'appMenu'}, {role: 'editMenu', label: 'Édition'}, {label: 'Fenêtre', submenu: [{role: 'minimize'}, {role: 'togglefullscreen'}, {role: 'close'}]}]) : null);
+    protocol.handle('jeu', sers); const ok = new Set(['pointerLock', 'fullscreen', 'speaker-selection']); session.defaultSession.setPermissionRequestHandler((w, p, f, d) => { const oui = ok.has(p) || p === 'media' && String(d.requestingUrl).startsWith('jeu://chat/') && !!d.mediaTypes && d.mediaTypes.length > 0 && d.mediaTypes.every(t => t === 'audio'); if (oui && p === 'media' && MAC) systemPreferences.askForMediaAccess('microphone').then(f, () => f(false)); else f(oui); });      // le micro pour le voice chat, jamais la caméra
     const w = fenetre(); await w.loadFile('attente.html'); const dit = t => { if (!w.isDestroyed()) w.webContents.executeJavaScript(`document.getElementById('t').textContent=${JSON.stringify(t)}`).catch(() => { }); };
     const v = await prepare(dit); pret = true; if (w.isDestroyed()) return; await w.loadURL('jeu://chat/index.html'); console.log('jeu lancé, version', v);
-    if (process.argv.includes('--essai')) { const r = await w.webContents.executeJavaScript(`new Promise((o, n) => { const t = Date.now(), f = () => window.catReady ? o('prêt en ' + (Date.now() - t) + ' ms, Peer ' + !!window.Peer) : Date.now() - t > 60000 ? n(new Error('le jeu ne démarre pas')) : setTimeout(f, 200); f(); })`); console.log(r); app.exit(0); }
+    if (process.argv.includes('--essai')) { const r = await w.webContents.executeJavaScript(`new Promise((o, n) => { const t = Date.now(), f = () => window.catReady ? o('prêt en ' + (Date.now() - t) + ' ms, Peer ' + !!window.Peer + ', carte graphique ' + !(window.game && game.ren.soft)) : Date.now() - t > 60000 ? n(new Error('le jeu ne démarre pas')) : setTimeout(f, 200); f(); })`); console.log(r); if (process.env.CF_PHOTO) { await new Promise(f => setTimeout(f, 6000)); fs.writeFileSync(process.env.CF_PHOTO, (await w.webContents.capturePage()).toPNG()); } app.exit(0); }
   }).catch(e => { console.error(e); app.exit(1); });
 }

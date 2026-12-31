@@ -42,5 +42,5 @@ jobs:
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           t="v$(node -p "require('./package.json').version")"
-          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --title "Chat-fusée $t" --notes "Télécharge **Chat-fusee-installer.exe**, ouvre-le, et c'est parti. Le jeu se met ensuite à jour tout seul."
+          gh release view "$t" >/dev/null 2>&1 || gh release create "$t" --title "Chat-fusée $t" --notes "Windows : **Chat-fusee-installer.exe**. Mac : **Chat-fusee-mac.dmg**. Le jeu se met ensuite à jour tout seul." || sleep 10
           gh release upload "$t" sortie/Chat-fusee-installer.exe --clobber
