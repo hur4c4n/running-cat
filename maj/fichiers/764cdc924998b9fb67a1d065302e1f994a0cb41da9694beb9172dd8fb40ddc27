@@ -7,10 +7,36 @@ const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), clamp = T.MathUtils.c
 const WALK = 4.6, RUN = 7.2, JUMP = 8.6, BOOST = 8.4, GRAVITY = -22, R = .34;   // R : rayon du corps du joueur
 const COL = {top: 0x14808a, side: 0x17707c, line: '#1b949d', red: 0xe8261c, cream: 0xfff0dc, gold: 0xffb516, wood: 0xd98a4b};
 
+// ------------------------------------------------------------------ L'IMAGE « FLUIDE » : dans un navigateur, le jeu dessine moins fin et s'adapte tout seul à l'ordinateur. « Belle » : comme avant, l'image la plus fine. Se choisit dans les réglages.
+const FL = (() => {
+  let v = ''; try { v = localStorage.getItem('chat-fusee-image') || ''; } catch (e) { } const app = location.protocol === 'jeu:';
+  // cran 1 : à la finesse de l'écran ; 4 : le plus léger. PR : finesse, OM : taille de la carte des ombres, TO : ombres refaites une image sur…
+  const PR = [2, 1, .8, .65, .5], OM = [2048, 1024, 1024, 512, 512], TO = [1, 2, 3, 4, 6]; let on = v ? v !== 'belle' : !app, n = on && /^[2-4]$/.test(v) ? +v : 1, der = 0, L = [], bon = 0, attente = 20, avantBaisse = 0, bloque = 0, k = 0, calme = 2000;
+  const garde = () => { try { localStorage.setItem('chat-fusee-image', on ? String(n) : 'belle'); } catch (e) { } };
+  /** Finesse de l'image. Sur un petit écran de téléphone, un peu plus fin */
+  const finesse = () => Math.min(devicePixelRatio || 1, PR[n] * (innerWidth < 800 ? 1.4 : 1));
+  function applique() { if (!ren.soft) { const m = on ? OM[n] : 2048, o = sun.shadow; if (o.mapSize.x !== m) { o.mapSize.set(m, m); if (o.map) { o.map.dispose(); o.map = null; } } } if (on) { ren.setPixelRatio(finesse()); moteur(); } else size(); boutons(); }
+  function boutons() { for (const [i, b] of [['qf', on], ['qb', !on]]) $(i).setAttribute('aria-pressed', b); }
+  function cran(q) { n = q; L = []; calme = 500; bon = 0; garde(); applique(); }
+  /** À chaque image : si ça rame, un cran plus léger ; si ça va bien longtemps, un cran plus fin */
+  function mesure(now) {
+    const d = now - der; der = now; if (!on || ren.soft || d <= 0 || d > 400 || document.hidden || (calme -= d) > 0) return; L.push(d); if (L.length < 45) return;
+    const m = L.sort((a, b) => a - b).slice(4, 41).reduce((a, b) => a + b, 0) / 37, s = m * 45 / 1000; L = []; bloque -= s;
+    if (m > 19.5) { bon = 0; if (bloque > 0) return; if (n < 4) { if (!avantBaisse) avantBaisse = m; cran(m > 30 && n < 3 ? n + 2 : n + 1); attente = Math.min(300, attente * 2); }
+      else { if (avantBaisse && m > avantBaisse * .9) { bloque = 120; cran(2); } avantBaisse = 0; } }      // dessiner moins fin n'a rien changé : le problème vient d'ailleurs, autant garder une belle image
+    else { avantBaisse = 0; if (n > 1 && (bon += s) > attente) cran(n - 1); }
+  }
+  const api = {get on() { return on; }, get n() { return on ? n : 0; }, finesse, mesure, applique, cran, boutons, mets(o) { on = o; calme = 500; n = 1; attente = 20; bloque = 0; L = []; garde(); applique(); },
+    /** Juste avant l'image : les ombres ne sont pas refaites à chaque fois */
+    avant() { if (on && !ren.soft && ren.shadowMap.autoUpdate && k++ % TO[n] && sun.shadow.map) ren.shadowMap.autoUpdate = false; },
+    /** Prépare tout ce qui n'a pas encore été dessiné, pendant le menu : sinon le jeu se fige un instant à la première apparition */
+    prepare() { if (on && !ren.soft && ren.compileAsync) setTimeout(() => ren.compileAsync(scene, cam).catch(() => { }), 300); }}; return api;
+})();
+
 // ------------------------------------------------------------------ SCÈNE
 document.querySelectorAll('canvas:not(.sc):not(#vit):not(#carteC):not(#bd)').forEach(c => c.remove());
 let ren, pourquoi = window.forceSoft ? window.firstErr || '' : ''; // WebGL si possible, sinon le moteur de secours (soft.js). pourquoi : ce qui a empêché la carte graphique
-if (!window.forceSoft && location.hash !== '#secours') for (const o of [{antialias: true, powerPreference: 'high-performance'}, {antialias: true}, {antialias: false}]) { const cv = document.createElement('canvas'); cv.addEventListener('webglcontextcreationerror', e => { pourquoi = e.statusMessage || pourquoi; }); try { ren = new T.WebGLRenderer({canvas: cv, ...o}); break; } catch (e) { pourquoi = pourquoi || String(e.message || e); } }
+if (!window.forceSoft && location.hash !== '#secours') for (const o of [{antialias: FL.n < 2, powerPreference: 'high-performance'}, {antialias: true}, {antialias: false}]) { const cv = document.createElement('canvas'); cv.addEventListener('webglcontextcreationerror', e => { pourquoi = e.statusMessage || pourquoi; }); try { ren = new T.WebGLRenderer({canvas: cv, ...o}); break; } catch (e) { pourquoi = pourquoi || String(e.message || e); } }
 if (!ren) ren = window.makeSoftRenderer(T);
 /** Réglages : quel moteur dessine l'image, pour comprendre un problème à distance */
 function moteur() { let t = ''; if (ren.soft) t = L('imgS') + (pourquoi ? ' (' + pourquoi.slice(0, 160) + ')' : ''); else { const g = ren.getContext(), x = g.getExtension('WEBGL_debug_renderer_info'); t = String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); } const d = ren.domElement; $('img').textContent = t + ', ' + d.width + ' × ' + d.height; }
@@ -623,7 +649,7 @@ const grotte = (() => {
     /** Le dessus de l'eau ou du trou, pour ce qui vole */
     dessus: (x, z) => { const [a, b] = toL(x, z); return Y0 + plat3(a, b); }, sol: (x, z) => { const [a, b] = toL(x, z); return b > -2.2 || b < -61 || Math.abs(a) > 19 ? null : Y0 + sol3(a, b); },
     /** Les murs : comme la clôture, mais ici */
-    bord(x, z, m = .36) { const [a, b] = toL(x, z); if (b > -6.4) return [x, z]; let [c, d] = rentre(a, b, m); if (PO.ferme) { const q = porte3(c, d, m); if (q) { [c, d] = q; if (S.clock - PO.dit > 7) { PO.dit = S.clock; say(L('cPorte'), 3); sound('no', .6); } } } return c === a && d === b ? [x, z] : toW(c, d); },
+    bord(x, z, m = .36) { const [a, b] = toL(x, z); if (b > -6.4) return [x, z]; let [c, d] = rentre(a, b, m); if (PO.ferme && !CAVE.libre) { const q = porte3(c, d, m); if (q) { [c, d] = q; if (S.clock - PO.dit > 7) { PO.dit = S.clock; say(L('cPorte'), 3); sound('no', .6); } } } return c === a && d === b ? [x, z] : toW(c, d); },
     dedans(p, m) { const [a, b] = toL(p.x, p.z); return b > -6.4 || plan(a, b, m) && p.y < Y0 + toit3(a, b) + .25; },
     /** Le plafond arrête les sauts */
     cogne(o) { const p = o.position, v = o.velocity, [a, b] = toL(p.x, p.z); if (b > -6.4) return; const h = Y0 + toit3(a, b) - .3; if (p.y > h) { p.y = h; if (v.y > 0) v.y = 0; } },
@@ -639,7 +665,7 @@ const grotte = (() => {
     /** La lumière suit la caméra : elle vient quand on passe l'entrée */
     draw(dt) { const c = cam.position; dedans.visible = Math.hypot(c.x - GX, c.z - GZ) < (ren.soft ? 28 : 90); dehors.visible = !(CAVE.s && toL(c.x, c.z)[1] < -9); [a, b] = toL(c.x, c.z), v = CAVE.s && b < -6.4 && c.y < sol0(c.x, c.z) ? 1 : b < .35 && b > -6.6 && Math.abs(a) < 2.7 && c.y < Y0 + 2.4 - Math.max(0, -b) * .35 ? clip((.35 - b) / 1.1, 0, 1) : 0; lum += (v - lum) * (dt ? 1 - Math.exp(-5 * dt) : 1); if (Math.abs(v - lum) < .004) lum = v; lumiere(lum); voir3(dt, c, lum); },
     step() {
-      if (!CAVE.s || S.mode !== 'play' || S.cap) { PO.ferme = PO.libre = false; } else { const [a, b] = toL(pl.position.x, pl.position.z), zo = zone3(a, b);      // une fois dans un couloir on ne ressort plus, jusqu'à ce que le coffre soit ouvert
+      if (!CAVE.s || S.mode !== 'play' || S.cap) { PO.ferme = PO.libre = false; } else if (S.mamie) { PO.libre = true; PO.ferme = false; } else { const [a, b] = toL(pl.position.x, pl.position.z), zo = zone3(a, b);      // une fois dans un couloir on ne ressort plus, jusqu'à ce que le coffre soit ouvert
         if (zo === 4) { if (S.mamie || butin.o.st === 2) { PO.libre = true; PO.ferme = false; } else PO.ferme = true; } else if (zo) { PO.n = zo - 1; if (!PO.libre && chemin3[PO.n].pres(a, b)[1] > chemin3[PO.n].a0 + SEUIL + .5) PO.ferme = true; } else if (!PO.ferme) PO.libre = false; }
       const on = CAVE.s || Math.hypot(pl.position.x - GX, pl.position.z - GZ) < 26 || !!(S.rk && Math.hypot(S.rk.p.x - GX, S.rk.p.z - GZ) < 26); if (on !== solide) { solide = on; for (const b of [corps, bas, appuis]) on ? world.addBody(b) : world.removeBody(b); } }};
 })();
@@ -1380,7 +1406,7 @@ function lilyLand() { const p = pl.position, v = pl.velocity, was = S.lily; if (
 function lilyHold(b, y0) { if (b.velocity.y > 0 || b.position.y > .6 || !(water(b.position.x, b.position.z) > 0)) return; const t = lilyTop(b.position.x, b.position.z, 0); if (t && y0 >= t.h - .06 && b.position.y < t.h + .09) { b.position.y = t.h + .09; b.velocity.y = 0; b.velocity.x += (t.q.vx - b.velocity.x) * .25; b.velocity.z += (t.q.vz - b.velocity.z) * .25; } }
 /** À chaque pas : l'eau bouge, et tout ce qui y tombe éclabousse */
 function waterStep() {
-  attStep(); robo.step();
+  attStep(); robo.step(); ramasse.step();
   if (S.ville) { trio.step(); bilan.step(); trafic.step(); return; }      // en ville, ni lac ni quêtes : seulement les pouvoirs de la mamie et le bilan
   poches.filet();
   eau.step(); cabane.step(); grotte.step(); butin.step(); peche.step(); ile.step(); ruche.step(); ours.step(); jeux.step(); balan.step(); forge.step(); labo.step(); photo.step(); clefV.step(); taupe.step(); trio.step(); fuite.step(); cavale.step(); bilan.step(); poches.step(); trappe.step(); parkour.step(); brise.step(); chevaux.step(); poules.step(); oeufs.step(); ech.step(); taureau.step(); { const who = eau.halo.filter((c, i) => (i || !S.doll) && eau.clock - c.t < .2 && c.near).map(c => [c.x, c.y]); if (S.doll) { const b = (S.doll.lost ? P.head : P.body).b.position; if (b.y < eau.wave(b.x, b.z) + .02) who.push([b.x, b.z]); } lilyStep(who); } if (S.mode === 'menu' || S.rise) return; if (S.doll) { for (const p of parts) eau.track(p, p.b.position.x, p.b.position.y - .12, p.b.position.z, H, p === P.body ? .9 : p === P.head ? .6 : .22, p === P.body || S.doll.lost); return; }
@@ -2289,12 +2315,12 @@ const neufMm = () => ({arme: false, n: 0, t: 9, tenu: -1, cage: [-1, -1, -1, -1,
 function laMamie() { if (!Co.play) return null; if (S.mamie) return moiM && {slot: Co.slot, mm: S.mm, net: moiM.net}; const m = Co.mates.find(m => m.in && m.z === 4 && m.mm); return m ? {slot: m.slot, mm: m.mm, net: m.cat && m.cat.mam ? m.cat.mam.net : null} : null; }
 /** Où ce joueur est enfermé : dans le filet, dans une cage, ou null */
 function prison(slot) { const g = laMamie(); if (!g || g.slot === slot) return null; if (g.mm.tenu === slot) return {net: g.net}; const i = g.mm.cage.indexOf(slot); return i < 0 ? null : {cage: cages.list[i]}; }
-const ATT = {d: 15, n: 0, dit: false}, attente = () => S.mode === 'play' && Co.play ? Math.max(0, Math.ceil(ATT.d - S.time)) : 0;
+const ATT = {d: 0, n: 0, dit: false}, attente = () => S.mode === 'play' && Co.play ? Math.max(0, Math.ceil((Co.bot ? Math.max(ATT.d, robo.reg.d) : ATT.d) - S.time)) : 0;
 /** Trop tôt pour un pouvoir : on dit combien de secondes il reste */
 function tropTot() { const n = attente(); if (!n) return false; say(L('aRep', n), 1.6); sound('no', .6); return true; }
 function attStep() {
-  const n = attente(); if (n && S.time > .4 && !ATT.dit) { ATT.dit = true; say(L(S.mamie ? 'aMam' : 'aChat', n), 5); } if (S.mode === 'menu' || S.time < .1) ATT.dit = false; if (n === ATT.n) return;
-  const fini = ATT.n === 1 && !n && S.mode === 'play' && Co.play; ATT.n = n; pouvoirs(); if (fini) { sound('ready'); say(L(S.mamie ? 'aGo' : 'aGare'), 3); } }
+  const n = attente(); if (n && S.time > .4 && !ATT.dit) { ATT.dit = true; say(L(S.mamie ? 'aMam' : Co.bot && robo.reg.d ? 'bChat' : 'aChat', n), 5); } if (S.mode === 'menu' || S.time < .1) ATT.dit = false; if (n === ATT.n) return;
+  const fini = ATT.n === 1 && !n && S.mode === 'play' && Co.play; ATT.n = n; pouvoirs(); if (fini) { sound('ready'); say(L(S.mamie ? 'aGo' : Co.bot && robo.reg.d ? 'bGare' : 'aGare'), 3); } else if (n === 10 && Co.bot && robo.reg.d) say(L('bDix'), 3); }
 function sorsFilet() { if (S.mode !== 'play' || !S.mamie || S.sco || S.fig || tropTot()) return; const q = S.mm; if (q.tenu >= 0) { say(L(useStick ? 'mPleinT' : 'mPlein'), 2.2); return; } q.arme = !q.arme; q.pk = 0; q.t = 9; sound(q.arme ? 'pop' : 'cam'); if (q.arme) say(L(useStick ? 'mFiletT' : 'mFilet'), 2.6); pouvoirs(); }
 function coupFilet() { const q = S.mm; if (S.mode !== 'play' || S.doll || S.sco) return; if (trio.tire()) return; if (!q.arme) { say(L(useStick ? 'mSorsT' : 'mSors'), 1.8); return; } if (q.tenu >= 0) { say(L(useStick ? 'mPleinT' : 'mPlein'), 2.2); return; } if (q.t < COUP[2]) return; q.t = 0; q.n++; sound('broom', .8); }
 function cageProche() { const p = pl.position; let b = null, d = PRES; cages.list.forEach((c, i) => { const l = Math.hypot(c.x - p.x, c.z - p.z); if (c.on && S.mm.cage[i] < 0 && l < d && Math.abs(c.g.position.y - p.y) < 2.6) { d = l; b = i; } }); return b; }
@@ -3308,7 +3334,7 @@ function quoi() {
   if (TR.st === 3 && TR.who === Co.slot) { const g = laMamie(); let b = null, m = PRES; if (g) cages.list.forEach((c, i) => { const s = g.mm.cage[i], l = Math.hypot(c.x - p.x, c.z - p.z), a = s >= 0 && mateAt(s); if (c.on && a && l < m) { m = l; b = {k: 3, tx: 'tOuvre', i, s, nom: NOMS[a.z]}; } }); return b; } return null;
 }
 const prise = {on: false, k: 0, p: 0, env: 0};
-function agis() { if (fuite.agit() || cavale.agit()) return true; if (poches.refuse(photo.dans() ? null : labo.dans() ? labo.pres() || poches.pres() : ours.pres() || (ruche.dans() ? null : ruche.pres() || butin.pres() || trappe.pres() || quiz.pres() || jeux.pres() || balan.pres() || forge.pres() || labo.pres() || clefV.pres() || photo.pres() || poches.pres() || ile.pres() || peche.pres() || forge.roche() || (quoi() ? null : ech.pres() || cabane.pres() || oeufs.pres())))) return true; if (photo.dans()) { photo.agit(); return true; } if (labo.dans()) { if (!labo.agit()) poches.agit(); return true; } if (ours.agit()) return true; if (ruche.dans()) { ruche.agit(); return true; } if (ruche.agit() || butin.agit() || trappe.agit() || quiz.agit() || jeux.agit() || balan.agit() || forge.agit() || labo.agit() || clefV.agit() || photo.agit() || poches.agit() || ile.agit() || peche.agit() || forge.agitR()) return true; if (!quoi()) { if (ech.agit() || cabane.agit()) return true; if (oeufs.lance()) return true; const o = oeufs.pres(); if (!o) return false; oeufs.prend(o); return true; } prise.on = true; return true; }      // E (ou le bouton) est enfoncé ; lache() quand on le relâche
+function agis() { if (ramasse.vient()) return true; if (fuite.agit() || cavale.agit()) return true; if (poches.refuse(photo.dans() ? null : labo.dans() ? labo.pres() || poches.pres() : ours.pres() || (ruche.dans() ? null : ruche.pres() || butin.pres() || trappe.pres() || quiz.pres() || jeux.pres() || balan.pres() || forge.pres() || labo.pres() || clefV.pres() || photo.pres() || poches.pres() || ile.pres() || peche.pres() || forge.roche() || (quoi() ? null : ech.pres() || cabane.pres() || oeufs.pres())))) return true; if (photo.dans()) { photo.agit(); return true; } if (labo.dans()) { if (!labo.agit()) poches.agit(); return true; } if (ours.agit()) return true; if (ruche.dans()) { ruche.agit(); return true; } if (ruche.agit() || butin.agit() || trappe.agit() || quiz.agit() || jeux.agit() || balan.agit() || forge.agit() || labo.agit() || clefV.agit() || photo.agit() || poches.agit() || ile.agit() || peche.agit() || forge.agitR()) return true; if (!quoi()) { if (ech.agit() || cabane.agit()) return true; if (oeufs.lance()) return true; const o = oeufs.pres(); if (!o) return false; oeufs.prend(o); return true; } prise.on = true; return true; }      // E (ou le bouton) est enfoncé ; lache() quand on le relâche
 const lache = () => { prise.on = false; peche.lache(); };
 function creuseFin() { S.fig.d = 0; }      // figStep rend la main au pas suivant
 function tientStep(dt) { // avance tant qu'on maintient E ; creuser garde sa progression, le reste repart de zéro
@@ -3939,7 +3965,7 @@ const f = () => {
   /** L'hôte vérifie, applique et prévient les autres */
   function decide(a, who, v = 0) {
     const ok = a === 1 ? o.bri === -1 : a === 2 ? o.bri === who && o.f < 0 : a === 5 ? o.ver === -1 && o.cr[o.ou] >= .99 : a === 6 ? o.ver === who && o.can === -2 : a === 7 ? o.can === -1 : a === 9 ? o.can === who : a === 10 ? o.cle === who && !o.por : a === 11 ? o.cle === -1 : a === 0; if (!ok) return;
-    if (a === 9) { const r = Math.random(); v = o.cle !== -2 ? r < .625 ? 0 : 1 : r < .5 ? 0 : r < .8 ? 1 : 2; if (peche.force !== undefined) v = peche.force; } applique(a, who, v); if (Co.play) tell('pec', who, a, v);
+    if (a === 9) { const r = Math.random(); v = Math.random() < .625 ? 0 : 1; if (o.cle === -2) { if (r < [.35, .5, 2][Math.min(2, o.np | 0)]) v = 2; else o.np = (o.np | 0) + 1; } if (peche.force !== undefined) v = peche.force; } applique(a, who, v); if (Co.play) tell('pec', who, a, v);
   }
   const ami = (who, k, d = 3) => { const w = who === moi() ? null : mateAt(who); if (w && S.mode === 'play' && !S.mamie) say(L(k, L(NOMS[w.z])), d); };
   function applique(a, who, v) {
@@ -3971,7 +3997,7 @@ const f = () => {
     else if (lig.ph === 3) { if (!(L0.b >= 1)) L0.b -= H * .205 * (1 + .35 * Math.sin(lig.t * 5.3)) * k01(lig.t * 2); if (S.tick % 14 === 0) eau.splash(lig.x + (Math.random() - .5) * .5, lig.z + (Math.random() - .5) * .5, .2); if (L0.b <= 0) { phase(5); say(L('qPerdu'), 2.8); sound('no'); range(); } else if (L0.b >= 1 && !L0.n) { L0.n = 1; if (hote()) decide(9, moi()); else tell('pec', Co.slot, 9); } else if (L0.n && lig.t > 20) range(); }
     else if (lig.ph === 4 && lig.t > 1.9) range();
   }
-  function vide() { Object.assign(o, {f: -1, bri: -1, ver: -2, can: -2, cle: -2, d: -1, dw: -1, dem: -9}); cache(); lig.ph = 0; ouvre(0, true); }
+  function vide() { Object.assign(o, {np: 0, f: -1, bri: -1, ver: -2, can: -2, cle: -2, d: -1, dw: -1, dem: -9}); cache(); lig.ph = 0; ouvre(0, true); }
   let vu = 0, dit = 0; const perdu = w => w === moi() ? S.mamie || !!S.cap || S.mode === 'out' : (m => !m || !m.in || m.out || !!prison(w))(mateAt(w));
   /** Un objet dans la patte de celui qui l'a. Faux s'il est caché */
   function tenir(q, w, ox, of, h, k, cote = 1) {
@@ -5058,7 +5084,7 @@ const poches = (() => {
     const id = num0++; ajoute(w, id, t, x, y, z, c); if (Co.play) tell('inv', w, 2, id, t, r2(x), r2(y), r2(z), c); }
   function ote(i) { scene.remove(sol[i].m); sol.splice(i, 1); }
   function reprend(who, id) { const i = sol.findIndex(q => q.id === id); if (i < 0) return; const q = sol[i]; ote(i); rend(q.t, -1, who); if (who === moi()) sound('ready', .7); }
-  function pres() { if (!libre()) return null; const p = pl.position, c = CAVE.s ? 1 : 0; let b = null, l = 1.5; for (const q of sol) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (q.c === c && d < l && Math.abs(q.y - p.y + R) < 1.4 && !(q.t === 14 && S.donne) && !(q.t === 16 && S.selle === 2)) { l = d; b = q; } } return b && {k: 5, a: 3, tx: 'vP', nom: NOM[b.t], t0: b.t, id: b.id, x: b.x, y: b.y + .75, z: b.z}; }
+  function pres() { if (!libre()) return null; const p = pl.position, c = CAVE.s ? 1 : 0; let b = null, l = 1.5; for (const q of sol) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (q.c === c && d < (q.t === 9 || q.t === 22 ? Math.min(l + .7, 2.2) : l) && Math.abs(q.y - p.y + R) < 1.4 && !(q.t === 14 && S.donne) && !(q.t === 16 && S.selle === 2)) { l = d; b = q; } } return b && {k: 5, a: 3, tx: 'vP', nom: NOM[b.t], t0: b.t, id: b.id, x: b.x, y: b.y + .75, z: b.z}; }
   function agit() { const q = pres(); if (!q) return false; if (S.clock - dem < .35) return true; dem = S.clock; if (hote()) decide(3, moi(), q.id); else tell('inv', Co.slot, 3, q.id); return true; }
   // ---- les modèles : ceux du jeu
   const plein = new T.MeshLambertMaterial({vertexColors: true, side: T.DoubleSide}), source = t => t < 6 ? ile.objets[t].i : t === 6 ? peche.briquet : t === 7 ? peche.vers : t === 8 ? peche.cannes[1] : t === 9 ? peche.clef : t < 12 ? butin.OB[t - 9] : t === 12 ? new T.Mesh(oeufs.gO, plein) : t === 13 ? ech.m : t === 14 ? new T.Mesh(pommier.gp, plein) : t === 15 ? ours.pot : t === 17 ? balan.roue : t === 23 ? photo.brosse() : t === 22 ? clefV.source() : t === 21 ? labo.source() : t > 17 ? forge.source(t) : ours.selles[0];
@@ -6238,7 +6264,7 @@ const clefV = (() => {
   const ami = (who, c, d = 4) => { const m = who === moi() ? null : mateAt(who); if (m && S.mode === 'play' && !S.mamie) say(L(c, L(NOMS[m.z])), d); }, perdu = w => w === moi() ? S.mode === 'out' || !S.mamie && !!S.cap : (m => !m || !m.in || m.out || !!prison(w))(mateAt(w));
   const libre = () => S.mode === 'play' && !S.mamie && !S.doll && !S.rise && !S.bm && !S.ball && !S.cap && !S.crepe && !S.fig && !S.rk && !S.shot && !S.swim && !S.sco && !CAVE.s;
   function pres() {
-    if (!libre() || o.p === 3) return null; const p = pl.position, f = p.y - R; if (o.p === 1 && S.clock - o.t > 1.2 && Math.hypot(p.x - KX, p.z - KZ) < 1.7 && Math.abs(f - KY) < 1.4) return {k: 5, a: 1, tx: 'clPrend', x: KX, y: KY + 1.35, z: KZ};
+    if (!libre() || o.p === 3) return null; const p = pl.position, f = p.y - R; if (o.p === 1 && S.clock - o.t > 1.2 && Math.hypot(p.x - KX, p.z - KZ) < 2.4 && Math.abs(f - KY) < 1.4) return {k: 5, a: 1, tx: 'clPrend', x: KX, y: KY + 1.35, z: KZ};
     if (Math.hypot(p.x - PV.x, p.z - PV.z) < 1.7 && Math.abs(f - PV.y) < 1) return {k: 5, a: o.w === moi() ? 2 : 3, tx: o.w === moi() ? 'clOuvre' : 'clFerme', x: PV.x, y: PV.y + 1.25, z: PV.z}; return null; }
   function agit() { const q = pres(); if (!q) return false; if (S.clock - dem < .35) return true; dem = S.clock; if (q.a === 3) { sound('no', .6); say(L(o.p === 0 ? 'clInfo' : o.p === 1 ? 'clIle' : 'clAutre'), 5.5); return true; } if (hote()) decide(q.a, moi()); else tell('clv', Co.slot, q.a); return true; }
   function decide(a, who) { if (a === 1 ? o.p !== 1 || !poches.peut(who, N) : a === 2 ? o.p !== 2 || o.w !== who : true) return; fais(a, who); }
@@ -6341,7 +6367,7 @@ const taupe = (() => {
 // S.mm.pk : ce qu'elle a dans la main (0 rien, 1 piège, 2 radar, 3 chausson) ; S.mm.nu : un pied sans chausson. Les deux voyagent avec son état.
 // Chaque chat décide chez lui s'il marche dans un piège (il voit ses propres pattes) ; la mamie décide si son chausson touche.
 const trio = (() => {
-  const PIE = {max: 3, rep: 40, d: 4, arme: .6}, RAD = {pas: 3, vu: 1, d: 9, rep: 60, get cx() { return S.ville ? ville.X : 0; }, get cz() { return S.ville ? 0 : -11; }}, CHA = {v: 18, g: 11, leve: .1, rep: 15}, OUV = -3.05, PI = Math.PI;
+  const PIE = {max: 3, rep: 40, d: 4, arme: .6}, RAD = {pas: 3, d: 15, rep: 60, get cx() { return S.ville ? ville.X : 0; }, get cz() { return S.ville ? 0 : -11; }}, CHA = {v: 18, g: 11, leve: .1, rep: 15}, OUV = -3.05, PI = Math.PI;
   const ROU = 0xd63a3f, ROU2 = 0xa82329, DENT = 0xffdcA0, VIO = 0x9c4a95, VIO2 = 0x74356f, LAINE = 0xf1d2a4, SEM = 0x8a5f49, PEAU = 0xf0b48c;
   const bm = new T.MeshLambertMaterial({vertexColors: true, side: T.DoubleSide}), pile = () => cabane.pile();
   const extr = (pts, h, b = 0) => { const s = new T.Shape(); pts.forEach((p, i) => i ? s.lineTo(p[0], p[1]) : s.moveTo(p[0], p[1])); s.closePath(); return new T.ExtrudeGeometry(s, {depth: h, bevelEnabled: b > 0, bevelSize: b, bevelThickness: b, bevelSegments: 1, curveSegments: 1}); };
@@ -6397,7 +6423,7 @@ const trio = (() => {
   function prend(k) {
     const q = S.mm; if (S.mode !== 'play' || !S.mamie || S.doll || S.fig || fuite.film() || tropTot()) return; if (q.pk === k && k !== 2) { tire(); return; } if (q.pk === 2 && k === 2 && !ra) { q.pk = 0; ferme(); sound('cam'); return; }
     if (q.tenu >= 0) { non(useStick ? 'mPleinT' : 'mPlein'); return; } if (S.sco || q.e === 1 || q.e === 2) { non('tvSco'); return; } if (S.swim || ruche.dans() || labo.dans()) { non('tvNon'); return; } if (k === 2 && ra) return; if (rep[k] > 0) { non('tvRep', L('tvN' + k), Math.ceil(rep[k])); return; }
-    ferme(); q.arme = false; q.t = 9; q.pk = k; sound('pop'); say(L('tvM' + k + (useStick ? 'T' : '')), 3); if (k === 2) { carte = true; cur = [EL / 2, EH / 2]; sur = -1; gt = 0; document.body.classList.add('rad'); peint(); } pouvoirs();
+    ferme(); q.arme = false; q.t = 9; q.pk = k; sound('pop'); if (k !== 2) say(L('tvM' + k + (useStick ? 'T' : '')), 3); if (k === 2) allume(); pouvoirs();
   }
   /** Clic : utiliser ce qu'elle a en main. Vrai si le clic a servi */
   function tire() { const k = main(); if (!k) return false; if (S.doll || S.fig || S.sco) return true; if (k === 1) pose(); else if (k === 3) lance(); return true; }
@@ -6439,11 +6465,9 @@ const trio = (() => {
   /** La carte passée en vert : 0 à 3 un coin, 4 toute la carte */
   const fondV = i => { if (fonds.v !== !!S.ville) { fonds = []; fonds.v = !!S.ville; } if (fonds[i]) return fonds[i]; const w = CW / 2 - CM, c = i === 4 ? vert(CM, CM, 2 * w) : vert(i % 2 ? CW / 2 : CM, i > 1 ? CW / 2 : CM, w); if (photoI().naturalWidth) fonds[i] = c; return c; };
   function peint() { const x = xe, X0 = (EL - KM) / 2, Y0 = (EH - KM) / 2; x.fillStyle = '#062410'; x.fillRect(0, 0, EL, EH); x.lineJoin = 'round';
-    if (!ra) { x.drawImage(fondV(4), X0, Y0); sur = coin(...cur); for (let i = 0; i < 4; i++) { const a = i % 2 ? EL / 2 : 0, b = i > 1 ? EH / 2 : 0; if (i === sur) { x.fillStyle = '#7dff9048'; x.fillRect(a, b, EL / 2, EH / 2); x.strokeStyle = '#8dffa0'; x.lineWidth = 7; x.strokeRect(a + 6, b + 6, EL / 2 - 12, EH / 2 - 12); } else { x.fillStyle = '#03160a30'; x.fillRect(a, b, EL / 2, EH / 2); } } x.fillStyle = '#41ff5a'; x.fillRect(EL / 2 - 2, 0, 4, EH); x.fillRect(0, EH / 2 - 2, EL, 4);
-      const X = clamp(mX(pos.x), 10, EL - 10), Y = clamp(mY(pos.z), 10, EH - 10); x.beginPath(); x.arc(X, Y, 8, 0, 7); x.fillStyle = '#ffb514'; x.fill(); x.strokeStyle = '#2a1a08'; x.lineWidth = 4; x.stroke();
-      if (!useStick) { const [a, b] = cur; x.beginPath(); x.moveTo(a, b); x.lineTo(a + 7, b + 27); x.lineTo(a + 13, b + 17); x.lineTo(a + 24, b + 16); x.closePath(); x.fillStyle = '#fff'; x.strokeStyle = '#06200d'; x.lineWidth = 5; x.stroke(); x.fill(); } }
-    else { x.drawImage(fondV(ra.q), X0, Y0); const O = [EL / 2, EH + 4]; x.strokeStyle = '#41ff5ab8'; x.lineWidth = 4; for (const r of [140, 275, 410]) { x.beginPath(); x.arc(...O, r, PI, 0); x.stroke(); } x.beginPath(); x.moveTo(...O); x.lineTo(EL / 2, 0); x.stroke(); const a = -PI + ra.t % 1.5 / 1.5 * PI; x.beginPath(); x.moveTo(...O); x.arc(...O, 520, a - .4, a); x.closePath(); x.fillStyle = '#41ff5a50'; x.fill(); x.beginPath(); x.moveTo(...O); x.lineTo(O[0] + Math.cos(a) * 520, O[1] + Math.sin(a) * 520); x.strokeStyle = '#a5ffb4'; x.lineWidth = 6; x.stroke();
-      if (voit()) { const k = KM / 86, u = ra.t % RAD.pas; for (const {m, p} of cibles()) { const X = clamp(X0 + (p.x - (ra.q % 2 ? RAD.cx : RAD.cx - 86)) * k, 46, EL - 46), Y = clamp(Y0 + (p.z - (ra.q > 1 ? RAD.cz : RAD.cz - 86)) * k, 54, EH - 42); x.beginPath(); x.arc(X, Y, 30 + u * 60, 0, 7); x.strokeStyle = `rgba(255,70,60,${(1 - u).toFixed(2)})`; x.lineWidth = 8; x.stroke(); tete(x, X, Y, 30, m.z); } } }
+    if (ra) { x.drawImage(fondV(4), X0, Y0); const O = [EL / 2, EH + 4]; x.strokeStyle = '#41ff5ab8'; x.lineWidth = 4; for (const r of [140, 275, 410]) { x.beginPath(); x.arc(...O, r, PI, 0); x.stroke(); } x.beginPath(); x.moveTo(...O); x.lineTo(EL / 2, 0); x.stroke(); const a = -PI + ra.t % 1.5 / 1.5 * PI; x.beginPath(); x.moveTo(...O); x.arc(...O, 520, a - .4, a); x.closePath(); x.fillStyle = '#41ff5a50'; x.fill(); x.beginPath(); x.moveTo(...O); x.lineTo(O[0] + Math.cos(a) * 520, O[1] + Math.sin(a) * 520); x.strokeStyle = '#a5ffb4'; x.lineWidth = 6; x.stroke();
+      { const X = clamp(mX(pos.x), 12, EL - 12), Y = clamp(mY(pos.z), 12, EH - 12); x.beginPath(); x.arc(X, Y, 10, 0, 7); x.fillStyle = '#ffb514'; x.fill(); x.strokeStyle = '#2a1a08'; x.lineWidth = 4; x.stroke(); }
+      const u = Math.min(1, ra.t % 1.5); for (const {m, p} of cibles()) { const X = clamp(mX(p.x), 36, EL - 36), Y = clamp(mY(p.z), 42, EH - 34); x.beginPath(); x.arc(X, Y, 24 + u * 40, 0, 7); x.strokeStyle = `rgba(255,70,60,${(1 - u).toFixed(2)})`; x.lineWidth = 7; x.stroke(); tete(x, X, Y, 24, m.z); } }
     tx.needsUpdate = true; }
   const eo = V(), ed = V(), em = new T.Matrix4();
   /** Le point de l'écran du radar sous la souris ou le doigt : [x, y], ou null à côté */
@@ -6453,11 +6477,11 @@ const trio = (() => {
     const sc = D * 2 * ta / .215 * mel(Math.min(.6, .86 * A * .86), debout ? .4 * A : useStick ? .3 : .34), X = mel(0, debout ? -.42 : useStick ? -.68 : .6), Y = mel(-.05, debout ? .5 : useStick ? .3 : -.42) - (1 - u) * 1.8, b = Math.sin(t * 1.7) * .004;
     gros.scale.setScalar(sc); gros.position.set(X * ta * A * D, Y * ta * D - .035 * sc * (1 - k) + b * D, -D).applyQuaternion(cam.quaternion).add(cam.position); gros.quaternion.copy(cam.quaternion).multiply(qy.setFromEuler(eu.set(mel(-.1, -.16) + (1 - u) * -.9, mel(Math.sin(t * .9) * .03, X > 0 ? -.3 : .3), mel(.02, X > 0 ? -.05 : .05), 'YXZ')));
     voyant.material.color.set(ra && voit() ? 0xff7a6a : t % 1 < .5 ? 0xff3b38 : 0xa01c1c); if (carte && ptS && !locked && gt === 1) cur = surEcran(ptS) || cur; if ((encre -= dt) <= 0) { encre = .033; peint(); } }
-  function choisis(i) { if (!carte || !S.mamie || ra) return; ferme(); ra = {q: i, t: 0}; encre = 0; pulse = -1; sound('radar'); pouvoirs(); }
+  function allume() { ra = {t: 0}; gt = encre = 0; pulse = -1; }
   /** Les chats libres dans le coin choisi */
-  const cibles = () => ra ? (Co.play ? Co.team : []).filter(m => m.z !== 4 && !m.out && m.cat && !prison(m.slot)).map(m => ({m, p: m.doll ? m.p : m.feet})).filter(({p}) => p.x >= RAD.cx === !!(ra.q % 2) && p.z >= RAD.cz === ra.q > 1) : [];
-  const voit = () => !!ra && ra.t % RAD.pas < RAD.vu;
-  function radarStep() { if (!ra) return; ra.t += H; if (ra.t >= RAD.d) { ra = null; rep[2] = RAD.rep; if (S.mm.pk === 2) S.mm.pk = 0; pouvoirs(); return; } const n = Math.floor(ra.t / RAD.pas); if (n !== pulse) { pulse = n; const l = cibles().length; sound(l ? 'bip' : 'radar'); if (l) say(L('tvVu', l), 1.4); else if (!n) say(L('tvRien'), 2); } }
+  const cibles = () => ra ? (Co.play ? Co.team : []).filter(m => m.z !== 4 && !m.out && m.cat && !prison(m.slot)).map(m => ({m, p: m.doll ? m.p : m.feet})) : [];
+  const voit = () => !!ra;
+  function radarStep() { if (!ra) return; ra.t += H; if (ra.t >= RAD.d) { ra = null; rep[2] = RAD.rep; if (S.mm.pk === 2) S.mm.pk = 0; pouvoirs(); return; } const n = Math.floor(ra.t / RAD.pas); if (n !== pulse) { pulse = n; const l = cibles().length; sound(l ? 'bip' : 'radar'); if (n) return; if (l) say(L('tvVu', l), 2.4); else say(L('tvRien'), 2); } }
   const rm = new T.MeshBasicMaterial({color: 0xff1d1d, transparent: true, depthTest: false, depthWrite: false, fog: false});
   /** Peint ces chats en rouge à travers les murs, et rend leurs couleurs aux autres */
   function rougit(l) { for (const [s, q] of [...rouges]) if (!l.some(c => c.m.slot === s)) { for (const [o, m, r] of q.L) { if (o.material === rm) o.material = m; o.renderOrder = r; } q.e.remove(); rouges.delete(s); }
@@ -6482,9 +6506,9 @@ const trio = (() => {
   let sig = ''; const bts = ['b3', 'b4', 'b5'].map(i => $(i));
   function ecran() { const on = S.mamie && S.mode === 'play', n = [1, 2, 3].map(k => Math.max(on ? attente() : 0, Math.ceil(rep[k]))), k = on ? S.mm.pk : 0, s = [on, k, !!ra, ...n, S.mm && S.mm.arme, S.mm && S.mm.tenu, useStick, document.documentElement.lang].join(); if (s === sig) return; sig = s; const e = $('pouv'); [1, 2, 3].forEach((i, j) => { const q = e.children[5 + i], tx = L('tvB' + i) + (n[j] > 0 ? ' ' + n[j] : ''); q.classList.toggle('hide', !on); q.lastChild.textContent = tx; q.classList.toggle('on', k === i || i === 2 && !!ra); q.classList.toggle('attend', n[j] > 0); bts[j].classList.toggle('hide', !on); bts[j].textContent = tx; bts[j].classList.toggle('pris', k === i); bts[j].style.opacity = n[j] > 0 ? .5 : ''; }); if (on && useStick) $('br').textContent = k === 1 ? L('tvA1') : k === 3 ? L('tvA3') : L(S.mm.tenu >= 0 ? 'mBtnC' : 'm_br') + (attente() ? ' ' + attente() : ''); }
   bts.forEach((b, i) => b.addEventListener('pointerdown', e => { e.preventDefault(); prend(i + 1); }));
-  return {mords, L1, rep, get ra() { return ra; }, get vol() { return vol; }, get carte() { return carte; }, ARC: TOUR, vise, touche, chausse, tient, prend, tire, choisis, cibles, voit, traine, secoue, vide, corps, rouges, PIE, RAD, CHA,
+  return {mords, L1, rep, get ra() { return ra; }, get vol() { return vol; }, get carte() { return carte; }, ARC: TOUR, vise, touche, chausse, tient, prend, tire, cibles, voit, traine, secoue, vide, corps, rouges, PIE, RAD, CHA,
     touche2(e) { if (!S.mamie || S.mode !== 'play') return false; const n = /^(?:Digit|Numpad)([345])$/.exec(e.code); if (n) { prend(n[1] - 2); return true; } if (carte && (e.code === 'KeyE' || e.code === 'KeyF')) { S.mm.pk = 0; ferme(); return true; } if (e.code === 'KeyE' && (main() === 1 || main() === 3) && $('act').classList.contains('hide')) { tire(); return true; } return false; },
-    gros, vitre, surEcran, clic(e) { if (!carte) return false; if (!locked) { const c = surEcran(e); if (!c) { if (e.pointerType === 'touch') { S.mm.pk = 0; ferme(); } return true; } cur = c; } choisis(coin(...cur)); return true; },
+    gros, vitre, surEcran, clic(e) { if (!carte) return false; if (!locked) { const c = surEcran(e); if (!c) { if (e.pointerType === 'touch') { S.mm.pk = 0; ferme(); } return true; } cur = c; } return true; },
     bouge(e) { if (!carte || e.pointerType === 'touch') return false; if (locked) { const x = e.movementX || 0, y = e.movementY || 0; if (Math.hypot(x, y) < 260) cur = [clamp(cur[0] + x * 1.1, 4, EL - 12), clamp(cur[1] + y * 1.1, 4, EH - 14)]; } else cur = surEcran(e) || cur; ptS = locked ? null : {clientX: e.clientX, clientY: e.clientY}; encre = 0; return true; },
     entend(who, a, g) { const act = num(a[1], 0, 9) | 0, n = i => num(a[i]), id = num(a[2], 0, 1e6); if (!g) tell('pv', who, ...a.slice(1, 9).map(v => num(v, -200, 1e6))); if (g && who === Co.slot) return; const m = mateAt(who); if (!m) return;
       if (act === 2) { const q = L1.find(q => q.id === id); if (q && m.z !== 4) clac(q, who); return; } if (m.z !== 4) return; if (act === 1) { const v = L1.find(q => q.id === num(a[7], -1, 1e6)); if (v) { poof(V(v.x, v.y + .2, v.z), 8); ote(v); } if (L1.length < 9) ajoute(id, n(3), n(4), n(5), n(6)); sound('ouvre2', .7 - Math.hypot(n(3) - pl.position.x, n(5) - pl.position.z) / 25); } else if (act === 3) { part(V(n(2), n(3), n(4)), V(n(5), n(6), n(7)), false); sound('broom', 1 - m.p.distanceTo(pl.position) / 30); } else if (act === 4) choc(V(n(2), n(3), n(4))); },
@@ -6653,7 +6677,7 @@ function boom(at) { if (at.y < 1.2) eau.splash(at.x, at.z, 1.6); ember(at, V(), 
 const conf = []; { const g = new T.PlaneGeometry(.16, .1); for (let i = 0; i < 90; i++) { const m = new T.Mesh(g, new T.MeshBasicMaterial({color: [COL.red, COL.gold, 0x35c9d6, 0xffffff][i % 4], side: T.DoubleSide})); m.visible = false; m.v = V(); scene.add(m); conf.push(m); } }
 let last = 0, acc = 0, ready = false, bob = 0, wasUnder = false, stroke = 0, pas = 0;
 function render(now) {
-  requestAnimationFrame(render); if (ready && Co.film) return image(now); if (!ready) return; if (fin && !ren.soft && ++lent[0] > 40) { lent[1] += Math.min(250, now - last); if (lent[0] === 120) { if (lent[1] / 80 > 21) { fin = 0; size(); } lent = [0, 0]; } } const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; keys(dt); if (!game.paused || Co.play && !Co.bot) { acc += dt; while (acc >= H) { step(); acc -= H; } } draw(game.paused && !Co.play ? 0 : dt, acc / H);
+  requestAnimationFrame(render); if (ready && Co.film) return image(now); if (!ready) return; FL.mesure(now); if (fin && !FL.on && !ren.soft && ++lent[0] > 40) { lent[1] += Math.min(250, now - last); if (lent[0] === 120) { if (lent[1] / 80 > 21) { fin = 0; size(); } lent = [0, 0]; } } const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; keys(dt); if (!game.paused || Co.play && !Co.bot) { acc += dt; while (acc >= H) { step(); acc -= H; } } draw(game.paused && !Co.play ? 0 : dt, acc / H);
 }
 /** En première personne : ce que le chat voit de lui-même en baissant la tête (l'ombre reste entière) */
 const COCK = [.4, .06], ghost = new T.MeshBasicMaterial({colorWrite: false, depthWrite: false}), EYES = [.36, -.2]; let headless = false, off = [];    // EYES : les yeux avancent et descendent un peu quand il se regarde
@@ -6735,7 +6759,7 @@ function draw(dt, a) {
   trail(Co.slot, PATTE[S.kind], pos.x, pos.y - R, pos.z, S.yaw, S.mode === 'play' && !S.cap && !S.witch && !S.ball && !S.sco && !S.crepe && !S.fig && S.grounded && !S.lily && !S.swim && !S.doll && !S.rise); fadePaws(dt);
   { const v = S.mode === 'play' ? Math.round(S.sta * 200) / 2 : -1; if (v !== staV || S.tired !== staT) { staV = v; staT = S.tired; $('sta').classList.toggle('hide', v < 0); $('sta').classList.toggle('vide', S.tired); $('sta').lastElementChild.firstElementChild.style.width = v + '%'; $('sta').setAttribute('aria-valuenow', Math.round(Math.max(0, v))); } }
   $('aim').classList.toggle('wait', ruche.dans() && !S.mamie ? ruche.recharge() : S.mamie ? !S.mm.arme && S.mm.pk !== 3 || S.mm.tenu >= 0 : S.zombie ? !(S.ghost && S.canPut) : S.fat ? S.bouR > 0 : S.kind === 5 ? S.calR > 0 || inAir() : S.witch ? S.bmc > 0 || inAir() : S.reload > .3 || inAir());
-  fxMoi(dt); drawTraine(maTraine, tp.set(pos.x, pos.y - R + BR * .8, pos.z), Math.hypot(pl.velocity.x, pl.velocity.z), !!S.ball, dt); drawVit(dt); sky.position.copy(cam.position); fond.position.copy(cam.position); eau.draw(dt, S.doll ? null : pos); drawLilies(); cabane.draw(dt); grotte.draw(dt); maison.draw(); jardin.draw(); ferme.draw(); decor.draw(); camp.draw(); peche.draw(dt, t); ile.draw(dt, t); danger.draw(); ruche.draw(dt, t); ours.draw(dt, t); jeux.draw(dt, t); jeux.aide(); balan.draw(dt, t); forge.draw(dt, t); labo.draw(dt, t); photo.draw(dt, t); clefV.draw(dt, t); sentiers.draw(); taupe.draw(dt, t); trio.draw(dt, t); poches.draw(dt, t); tactile(); pommier.draw(); chevaux.draw(dt); ech.draw(dt, t); poules.draw(dt); taureau.draw(t, dt); butin.draw(dt, t); trappe.draw(dt, t); parkour.draw(dt, t); fuite.draw(dt, t); cavale.draw(dt, t); brise.draw(dt); oeufs.draw(dt, t); cages.draw(dt); jardin.voiture.draw(dt); if (S.mode === 'play' || S.mode === 'out') { const s = fmt(S.time); if ($('time').textContent !== s) $('time').textContent = s; } if (ren.soft) blobShadow(); cam.updateMatrixWorld(); markFoes(); bouches(dt); markMate(); ruche.vitre.avant(t); ren.render(scene, cam);
+  fxMoi(dt); drawTraine(maTraine, tp.set(pos.x, pos.y - R + BR * .8, pos.z), Math.hypot(pl.velocity.x, pl.velocity.z), !!S.ball, dt); drawVit(dt); sky.position.copy(cam.position); fond.position.copy(cam.position); eau.draw(dt, S.doll ? null : pos); drawLilies(); cabane.draw(dt); grotte.draw(dt); maison.draw(); jardin.draw(); ferme.draw(); decor.draw(); camp.draw(); peche.draw(dt, t); ile.draw(dt, t); danger.draw(); ruche.draw(dt, t); ours.draw(dt, t); jeux.draw(dt, t); jeux.aide(); balan.draw(dt, t); forge.draw(dt, t); labo.draw(dt, t); photo.draw(dt, t); clefV.draw(dt, t); sentiers.draw(); taupe.draw(dt, t); trio.draw(dt, t); poches.draw(dt, t); tactile(); pommier.draw(); chevaux.draw(dt); ech.draw(dt, t); poules.draw(dt); taureau.draw(t, dt); butin.draw(dt, t); trappe.draw(dt, t); parkour.draw(dt, t); fuite.draw(dt, t); cavale.draw(dt, t); brise.draw(dt); oeufs.draw(dt, t); cages.draw(dt); jardin.voiture.draw(dt); if (S.mode === 'play' || S.mode === 'out') { const s = fmt(S.time); if ($('time').textContent !== s) $('time').textContent = s; } if (ren.soft) blobShadow(); cam.updateMatrixWorld(); markFoes(); bouches(dt); markMate(); ruche.vitre.avant(t); FL.avant(); ren.render(scene, cam);
 }
 
 // ------------------------------------------------------------------ INTERFACE ET COMMANDES
@@ -6804,7 +6828,7 @@ window.mapOk = multi => { ville.sort(); Co.map = 0; if (multi) party(true); else
 window.ficheOk = creer => { if (!cle()) return; if (creer) window.nav('map'); else party(false); };
 window.onNav = s => { if (s === 'multi') { leaveParty(); if (ended) openMenu(true); } else if (s === 'join' || s === 'create') { partyErr = ''; } if (S.mamie && s !== 'salon') chatPerso(); if (s === 'map' || s === 'salon') loadFilm(); partyText(); };
 let fin = matchMedia('(pointer:coarse)').matches ? 0 : 1.5, lent = [0, 0];   // sur ordinateur, l'image est calculée plus fine que l'écran, sauf si ça rame
-function size() { ren.setPixelRatio(Math.min(Math.max(devicePixelRatio, fin), innerWidth < 800 ? 1.75 : 2)); ren.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); buildHud(); moteur(); } addEventListener('resize', size); size();
+function size() { ren.setPixelRatio(FL.on ? FL.finesse() : Math.min(Math.max(devicePixelRatio, fin), innerWidth < 800 ? 1.75 : 2)); ren.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); buildHud(); moteur(); } addEventListener('resize', size); size(); FL.applique(); $('qf').onclick = () => FL.mets(true); $('qb').onclick = () => FL.mets(false);
 // ------------------------------------------------------------------ LA CINÉMATIQUE, jouée en direct par le moteur du jeu (cine.js : modèles, gestes et caméras, sortis de Blender par cinematique/direct.py ; aucune image)
 // Dedans : le salon de la mamie, une scène à part. Dehors : la vraie carte, devant la vraie maison. Le son (intro.mp4, sans image) sert d'horloge.
 const cine = (() => {
@@ -7070,10 +7094,10 @@ const robo = (() => {
       o.main = 1; o.tm = 0; mm.arme = false; mm.pk = 1; o.pp = [x, y, z, o.yaw + PI, L.length >= trio.PIE.max ? L[0].id : -1]; return true; } return false;
   }
   const poseP = () => { const [x, y, z, a, v] = o.pp; o.main = mm.pk = 0; o.rep[1] = trio.PIE.rep; dit('pv', 1, 1, ++o.num, r2(x), r2(y), r2(z), r2(a), v); };
-  /** Le radar : elle choisit le coin où il a le plus de chances d'être, et elle ne sait que ce que l'écran montre */
+  /** Le radar : toutes les 3 secondes, elle regarde sur l'écran où est le chat */
   function radar(dt) {
-    if (o.ra) { const r = o.ra, n = Math.floor((r.t + dt) / trio.RAD.pas); r.t += dt; if (r.t >= trio.RAD.d) { o.ra = null; mm.pk = 0; o.rep[2] = trio.RAD.rep; return; } if (n !== r.n) { r.n = n; r.vu = .35; } if (r.vu > 0 && (r.vu -= dt) <= 0) { const c = chat(), {cx: X, cz: Z} = trio.RAD; if (c && c.x >= X === !!(r.q % 2) && c.z >= Z === r.q > 1 && Math.abs(c.y - pied()) < 60) { sait(c.x, c.y, c.z); o.but = [c.x, c.z]; o.vite = 6; o.ch = null; } else for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) if (cx(i) >= X === !!(r.q % 2) && cx(j) >= Z === r.q > 1) CR[j * NC + i] *= .05; } return; }
-    if (attente() || o.rep[2] > 0 || o.main || o.sco || mm.tenu >= 0 || o.vu || o.perdu < 4 || o.nage) return; const s = [0, 0, 0, 0]; for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) s[(cx(i) >= trio.RAD.cx ? 1 : 0) + (cx(j) >= trio.RAD.cz ? 2 : 0)] += CR[j * NC + i]; const q = s.indexOf(Math.max(...s)); mm.arme = false; mm.pk = 2; o.ra = {q, t: -.7, n: -1, vu: 0};
+    if (o.ra) { const r = o.ra, n = Math.floor((r.t + dt) / trio.RAD.pas); r.t += dt; if (r.t >= trio.RAD.d) { o.ra = null; mm.pk = 0; o.rep[2] = trio.RAD.rep; return; } if (n !== r.n) { r.n = n; r.vu = .35; } if (r.vu > 0 && (r.vu -= dt) <= 0) { const c = chat(); if (c) { sait(c.x, c.y, c.z); o.but = [c.x, c.z]; o.vite = 6; o.ch = null; } } return; }
+    if (attente() || o.rep[2] > 0 || o.main || o.sco || mm.tenu >= 0 || o.vu || o.perdu < 4 || o.nage) return; mm.arme = false; mm.pk = 2; o.ra = {t: -.7, n: -1, vu: 0};
   }
   // le scooter
   function monte() { if (attente() || o.main || o.ra || mm.rep > 0 || mm.e || mm.tenu >= 0 || o.nage || !o.sol || water(b.position.x, b.position.z) > .8) return false; mm.arme = false; mm.pk = 0; mm.t = 9; mm.e = 1; mm.te = 0; o.sco = {v: 0, y: o.yaw, vo: 0}; poof(V(b.position.x, b.position.y + .3, b.position.z), 14); return true; }
@@ -7113,9 +7137,9 @@ const robo = (() => {
     const [x, z] = vers(X, Z); if (o.bouche && d < 14 && (o.tm2 = (o.tm2 || 0) + dt) > 2.5) { o.tm2 = 0; VI[ci(Z) * NC + ci(X)] = S.clock; CR[ci(Z) * NC + ci(X)] *= .3; if (o.vite > 0) o.vite = 0; o.but = null; o.suite = true; return; } const a = Math.atan2(x, z), t = o.tv; tourne(a + Math.sin(t * 1.5) * .75 + (t % 9 > 8.2 ? PI : 0), -.12); if (d < 9 && o.vite > 0) mire(X, ground(X, Z) + .4, Z); if (o.sta > .75) o.elan = true; if (o.sta < .25) o.elan = false; marche(x, z, o.vite > 0 || o.elan && d > 8, dt);
   }
   function step() {
-    if (!Co.bot) return; if (S.mode !== 'play' || !m || fuite.film() || cavale.o.st) { b.velocity.setZero(); return; } const s = CAVE.s; CAVE.voit(b.position);
+    if (!Co.bot) return; if (!m && S.mode === 'play' && S.time >= reg.d && !fuite.film() && !cavale.o.st) arrive(); if (S.mode !== 'play' || !m || fuite.film() || cavale.o.st) { b.velocity.setZero(); return; } const s = CAVE.s; CAVE.voit(b.position); CAVE.libre = true;
     { const g = land(b, R, o.sol && o.saut <= 0); o.sol = g || !!hits(b.position, V(b.position.x, b.position.y - R - .12, b.position.z), G.STATIC | G.PROP); [b.position.x, b.position.z] = bord(b.position.x, b.position.z); } pas();
-    if (o.evit > 0 && !o.sco && !o.etourdi) { o.evit -= H; const l = WALK * LOURD[4]; b.velocity.x = Math.sin(o.ea) * l; b.velocity.z = Math.cos(o.ea) * l; } if (!o.sco) vue(H); CAVE.s = s;
+    if (o.evit > 0 && !o.sco && !o.etourdi) { o.evit -= H; const l = WALK * LOURD[4]; b.velocity.x = Math.sin(o.ea) * l; b.velocity.z = Math.cos(o.ea) * l; } if (!o.sco) vue(H); CAVE.s = s; CAVE.libre = false;
     readMate(m, {pl: 1, z: 4, hp: HP, w: S.wave, p: [b.position.x, pied(), b.position.z, o.yaw, o.pit, o.nage ? 2 : o.sol || o.sco ? 0 : 1, 0], f: codeMm(mm)}); m.z = 4;
   }
   /** Ce que fait le chat et qui la touche : le câlin du chaton, la boule, la fusée, ses pièges qui claquent */
@@ -7124,17 +7148,31 @@ const robo = (() => {
     if (k === 'calin' && a) sonne(1, DUR.coeur); else if (k === 'asso' && a === 1) { sonne(2, DUR.asso); sait(pl.position.x, pl.position.y - R, pl.position.z); } else if (k === 'bam' && a === 1) sonne(2, 3); else if (k === 'boom' && o.etourdi <= 0 && Math.hypot(b.position.x - a, b.position.y - x, b.position.z - y) < 1.9) sonne(2, 3);
     else if (k === 'pv' && a === 2) { const q = trio.L1.find(q => q.id === x); if (q) { sait(q.x, q.y, q.z); o.but = [q.x, q.z]; o.vite = 6; o.ch = null; o.regard = 0; } }
   }
-  /** La partie commence : la mamie est derrière lui, sur le chemin */
+  /** La partie commence sans elle : elle arrive au bout de reg.d secondes */
+  const reg = {d: 30};
   function debut() {
-    fin(); Object.assign(Co, {bot: true, play: true, ready: false, host: true, on: false, slot: 0, mamie: -1, map: 0, foes: [], balls: [], stamp: performance.now(), dead: new Set(), mates: []}); m = addMate(1); Co.linked = false; Object.assign(m, {in: true, play: true, out: false, z: 4, hp: HP, w: 0, rk: null, fresh: true}); remet(); mm = neufMm();
-    const [x, z] = jardin.pt(1.6, 0), a = jardin.pt(6, 0); b.position.set(x, ground(x, z) + R + .05, z); b.velocity.setZero(); o.yaw = o.ty = Math.atan2(a[0] - x, a[1] - z); world.addBody(b); const v = jardin.voiture.g.position; lieux = [[v.x, v.z + 2.5], [FORGE.x, FORGE.z + 5], [LABO.x + 4, LABO.z], [TAUPE.x, TAUPE.z + 6], [CAMP.x + 3, CAMP.z], [RUCHE.x + 2, RUCHE.z - 2], [FERME.x, HALF - 4], [-12.4, -59], [-59, -55], cabane.toW(0, 6)].filter(q => Array.isArray(q) && q.every(isFinite) && Math.max(...q.map(Math.abs)) < HALF - 1);
-    CR.fill(0); start(); VI.fill(S.clock - 200); sait(pl.position.x, pl.position.y - R, pl.position.z); readMate(m, {pl: 1, z: 4, hp: HP, p: [x, b.position.y - R, z, o.yaw, 0, 0, 0], f: codeMm(mm)}); m.z = 4; hud();
+    fin(); Object.assign(Co, {bot: true, play: true, ready: false, host: true, on: false, slot: 0, mamie: -1, map: 0, foes: [], balls: [], stamp: performance.now(), dead: new Set(), mates: []}); m = null; Co.linked = false; remet(); mm = neufMm(); const v = jardin.voiture.g.position; lieux = [[v.x, v.z + 2.5], [FORGE.x, FORGE.z + 5], [LABO.x + 4, LABO.z], [TAUPE.x, TAUPE.z + 6], [CAMP.x + 3, CAMP.z], [RUCHE.x + 2, RUCHE.z - 2], [FERME.x, HALF - 4], [-12.4, -59], [-59, -55], cabane.toW(0, 6)].filter(q => Array.isArray(q) && q.every(isFinite) && Math.max(...q.map(Math.abs)) < HALF - 1);
+start(); if (!reg.d) arrive(); }
+  /** La voilà, devant chez elle (ou un peu plus loin si le chat y est) : elle ne sait pas où il se cache */
+  function arrive() {
+    m = addMate(1); Co.linked = false; Object.assign(m, {in: true, play: true, out: false, z: 4, hp: HP, w: 0, rk: null, fresh: true}); const P0 = pl.position, loin = q => Math.hypot(q[0] - P0.x, q[1] - P0.z), porte = jardin.pt(1.6, 0), a = jardin.pt(6, 0); let q = porte;
+    if (reg.d && loin(q) < 20) q = [...Array(16).keys()].map(i => [P0.x + Math.sin(i * PI / 8) * 28, P0.z + Math.cos(i * PI / 8) * 28]).filter(l => Math.max(Math.abs(l[0]), Math.abs(l[1])) < HALF - 4 && cout(...l) < 5 && !solid(V(l[0], ground(...l) + 2.5, l[1]), V(l[0], ground(...l) + .1, l[1])) && !(water(...l) > .05)).sort((c, d) => Math.hypot(c[0] - porte[0], c[1] - porte[1]) - Math.hypot(d[0] - porte[0], d[1] - porte[1]))[0] || porte;
+    const [x, z] = q; b.position.set(x, ground(x, z) + R + .05, z); b.velocity.setZero(); o.yaw = o.ty = Math.atan2(a[0] - x, a[1] - z) || 0; world.addBody(b); VI.fill(S.clock - 200); if (reg.d) { CR.fill(1 / NC / NC); o.der = null; } else sait(P0.x, P0.y - R, P0.z);
+    readMate(m, {pl: 1, z: 4, hp: HP, p: [x, b.position.y - R, z, o.yaw, 0, 0, 0], f: codeMm(mm)}); m.z = 4; hud();
   }
   /** Elle s'en va : fin de la partie ou retour au menu */
-  function fin() { if (!Co.bot) return; world.removeBody(b); for (const q of [...Co.mates]) { setTomb(q.slot, null); } Object.assign(Co, {bot: false, play: false, host: false, linked: false, mates: []}); m = null; }
-  return {step, entend, debut, fin, o, b, CR, clair, voit, route, droit, get mm() { return mm; }, get lieux() { return lieux; }, prepare() { loadMate(1); const i = setInterval(() => { if (grille.ok || S.ville || S.mode === 'menu' && !Co.film) clearInterval(i); else if (Co.film) quadrille(9); }, 60); }};
+  function fin() { if (!Co.bot) return; if (m) world.removeBody(b); for (const q of [...Co.mates]) { setTomb(q.slot, null); } Object.assign(Co, {bot: false, play: false, host: false, linked: false, mates: []}); m = null; }
+  return {reg, step, entend, debut, fin, o, b, CR, clair, voit, route, droit, get mm() { return mm; }, get lieux() { return lieux; }, prepare() { loadMate(1); const i = setInterval(() => { if (grille.ok || S.ville || S.mode === 'menu' && !Co.film) clearInterval(i); else if (Co.film) quadrille(9); }, 60); }};
 })();
-const game = window.game = {trafic, robo, ATT, attente, ville, feuilles, bosquets, sentiers, PONT, trio, taupe, clefV, cavale, photo, bilan, fuite, labo, forge, balan, poches, jeux, ours, danger, DANGER, ruche, RUCHE, sty, coup, net, ile, ILE, peche, FERME, bord, cabK: cabane.K, cabW: cabane.toW, camp, CAMP, leurre, quiz, parkour, trappe, butin, brise, grotte, ech, cine, pommier, bulles, chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
+/** Les clés se ramassent toutes seules quand on passe à côté ; une clé qu'on vient de poser attend qu'on s'éloigne */
+const ramasse = (() => {
+  const vu = {9: false, 22: false}; let t = 0, der = -9;
+  function step() {
+    if (S.mode !== 'play' || S.mamie) { vu[9] = vu[22] = false; return; } if ((t += H) < .15) return; t = 0; const w = Co.play ? Co.slot : 0, l = poches.a(w), c = clefV.pres(), s = poches.pres(), p = peche.pres(), de = {9: s && s.t0 === 9 ? [poches, s] : p && p.a === 11 ? [peche, p] : null, 22: c && c.a === 1 ? [clefV, c] : s && s.t0 === 22 ? [poches, s] : null};
+    for (const k of [9, 22]) { if (l.includes(k)) { vu[k] = true; continue; } if (!de[k]) { vu[k] = false; continue; } if (vu[k]) continue; vu[k] = true; if (!poches.refuse(de[k][1])) { de[k][0].agit(); der = S.clock; } } }
+  return {step, vu, /** Une clé vient d'être prise : E n'attrape rien d'autre pendant une seconde */ vient: () => S.clock >= der && S.clock - der < 1};
+})();
+const game = window.game = {ramasse, FL, trafic, robo, ATT, attente, ville, feuilles, bosquets, sentiers, PONT, trio, taupe, clefV, cavale, photo, bilan, fuite, labo, forge, balan, poches, jeux, ours, danger, DANGER, ruche, RUCHE, sty, coup, net, ile, ILE, peche, FERME, bord, cabK: cabane.K, cabW: cabane.toW, camp, CAMP, leurre, quiz, parkour, trappe, butin, brise, grotte, ech, cine, pommier, bulles, chevaux, decor, taureau, cloche, oeufs, poules, ferme, assomme, cogne, cel, placeVoix, TR, TROU, prise, TRES, trace, grille, quoi, agis, lieu, champ, chemin, quadrille, coffre, ren, S, inp, pl, P, parts, step, draw, view, ragdoll, standUp, doJump, spawn, start, fire, turn, openMenu, enemies, corpses, balls, world, eye, cam, tracked, addFoe, solid, ground, water, trees, fallen, HOME, setMute, takeOff, ride, letGo, balai, roule, deroule, boule, sol, BR, hits, ray, maison, MAMIE, ROUTE, bord, dansFeuille, jardin, cages, maTraine, traits, get vk() { return vk; }, fond, scene, eau, cabane, lilies, lilyTop, explode, paws, behead, comeBack, neck, HEAD, chooseCat, scooter, scoot, scootStep, panne, regarde, amis, aplatis, calin, coeur, coeurs, prison, laMamie, sorsFilet, coupFilet, depose, centreFilet, capStep, get moiM() { return moiM; }, grave, placeTomb, aimTomb, tombs, spectre, hole, COCK, EYES, LA, get rk3() { return rkMesh; }, viewMode, V, Co, fishes, get cats() { return cats; }, bot: false, paused: false};
 
 // ------------------------------------------------------------------ JEU ENTRE AMIS (2 à 4)
 // L'hôte (celui qui crée la partie) fait vivre les souris. Chacun envoie son état complet ; les moments uniques (explosion, coup…)
@@ -7408,7 +7446,7 @@ const bin = T.inflateSync(Uint8Array.from(atob(window.CAT_GLB), c => c.charCodeA
 new T.GLTFLoader().parse(bin, '', g => {
   const tl = new T.TextureLoader(), seen = new Set();                                   // les textures arrivent après, sans bloquer le départ
   g.scene.traverse(({material: m}) => { const x = m && window.CAT_TEX[m.name]; if (!x || seen.has(m)) return; seen.add(m); for (const k in x) { const t = tl.load(x[k]); t.flipY = false; t.colorSpace = T.SRGBColorSpace; m[k] = t; } m.needsUpdate = true; });
-  setupCat(g); setupRocket(); chatPerso(); openMenu(true); ready = true; window.catReady = true; if (window.want) { const w = window.want; window.want = ''; if (w === 'm0' || w === 'm1') $(w).click(); else $('ok').click(); }
+  setupCat(g); setupRocket(); chatPerso(); openMenu(true); ready = true; window.catReady = true; FL.prepare(); if (window.want) { const w = window.want; window.want = ''; if (w === 'm0' || w === 'm1') $(w).click(); else $('ok').click(); }
   requestAnimationFrame(render);
 }, fail);
 } catch (e) { console.error(e); window.oops(e); }
