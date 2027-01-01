@@ -1,5 +1,7 @@
 # Chat-fusée
 
+Jouer tout de suite dans le navigateur, sans rien installer : https://hur4c4n.github.io/running-cat/
+
 ## Windows
 Télécharge **Chat-fusee-installer.exe** dans [Releases](../../releases/latest), ouvre-le, et joue.
 Si Windows affiche « Windows a protégé votre ordinateur » : « Informations complémentaires », puis « Exécuter quand même » (l'app n'est pas signée).

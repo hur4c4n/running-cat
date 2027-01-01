@@ -1,0 +1,31 @@
+# Le jeu dans le navigateur, pour tout le monde : https://hur4c4n.github.io/running-cat/
+# Refait tout seul à chaque nouvelle version du jeu.
+name: Site public
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['maj/**', 'outils/fourni.js', '.github/workflows/site.yml']
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: {group: site, cancel-in-progress: true}
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: {name: github-pages, url: '${{ steps.d.outputs.page_url }}'}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node outils/fourni.js && ls -la jeu
+      - uses: actions/configure-pages@v5
+        with: {enablement: true}
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: jeu}
+      - uses: actions/deploy-pages@v4
+        id: d
+      - name: Le lien marche
+        run: |
+          u='${{ steps.d.outputs.page_url }}'; echo "$u"
+          for f in '' $(ls jeu); do curl -sS --retry 6 --retry-all-errors --retry-delay 5 -f -o /tmp/f "$u$f" -w "%{http_code} %{size_download} $f\n"; [ -z "$f" ] || cmp /tmp/f "jeu/$f"; done
